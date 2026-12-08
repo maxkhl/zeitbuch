@@ -2,7 +2,7 @@
 
 Stand: 20.10.2026 · Status: umgesetzt · Name der App/des Repos: `zeitbuch`
 
-Änderungen nach der ersten Umsetzung (20.10.2026): Bebuchbar an Projekt und Position, verschachtelte Positionen, Ziel ist immer der nächste Abrechnungsknoten, Abstimmung optional (3.1, 3.3, 5.1–5.3, 7.1); Dolibarr-Benutzer für Zeitbuchungen (7.2, 8, 12.3); Abrechenbarkeit als Work-Item-Attribut statt Arbeitstyp (3.4, 3.5, 5.1, 8.1, 9); Dolibarr-Produkt für alle Zeitbuchungen (7.2, 8, 12.3); Arbeitstypen dynamisch, nur Besprechung hat eine Sonderregel (3.4, 5.1, 5.2, 8.1). Nachtrag 08.12.2026: Vorschläge übernehmen – Work Items anderer Autoren zählen erst nach dem Übernehmen; dafür schreibt zeitbuch author, Dauer und Text bestehender Work Items nach YouTrack (4, 5.6, 8, 8.1, 9, 10, 11).
+Änderungen nach der ersten Umsetzung (20.10.2026): Bebuchbar an Projekt und Position, verschachtelte Positionen, Ziel ist immer der nächste Abrechnungsknoten, Abstimmung optional (3.1, 3.3, 5.1–5.3, 7.1); Dolibarr-Benutzer für Zeitbuchungen (7.2, 8, 12.3); Abrechenbarkeit als Work-Item-Attribut statt Arbeitstyp (3.4, 3.5, 5.1, 8.1, 9); Dolibarr-Produkt für alle Zeitbuchungen (7.2, 8, 12.3); Arbeitstypen dynamisch, nur Besprechung hat eine Sonderregel (3.4, 5.1, 5.2, 8.1). Nachtrag 08.12.2026: Vorschläge übernehmen – Work Items anderer Autoren zählen erst nach dem Übernehmen; dafür schreibt zeitbuch author, Dauer und Text bestehender Work Items nach YouTrack (4, 5.6, 8, 8.1, 9, 10, 11). Umsatzanzeige mit Stundensatz je YouTrack-Projekt, nur Anzeige (5.7, 9, 11, 12.1).
 
 > Dieses Dokument liegt in einem **öffentlichen** Repository. Alle Beispiele (Kunden, Projektnummern, Positionen) sind fiktiv. Echte Kunden- und Projektdaten gehören nicht ins Repo – weder in Doku noch in Testdaten.
 
@@ -167,6 +167,15 @@ Eine gerundete Zeile (Datum × Ziel) wird **1:1** zu einer Dolibarr-Zeitbuchung 
 - `ZEITBUCH_YT_AUTHORS` schränkt nur ein, wessen Vorschläge geladen werden; der Ziel-User wird immer mitgeladen.
 - Nicht zuordenbare Vorschläge lassen sich übernehmen; sie erscheinen danach unter „Nicht zuordenbar“ wie jedes andere Work Item.
 
+### 5.7 Umsatzanzeige (nur Anzeige)
+
+- Stundensatz je YouTrack-Projekt, netto in Euro, gepflegt in den Einstellungen neben dem Dolibarr-Mapping und in der Datenbank gespeichert (keine Env-Variable). Leer = kein Satz.
+- Grundlage sind die gerundeten Zeitzeilen (5.3/5.4), also nur abrechenbare, zugeordnete und übernommene Zeiten. Betrag je Zeitzeile = Stunden × Stundensatz des YouTrack-Projekts der Zeile, kaufmännisch auf Cent gerundet. Summen sind Summen der Zeilenbeträge.
+- Offene Vorschläge (5.6) werden getrennt als „+ x € offen“ ausgewiesen und zählen nicht in die Summe: Differenz der Beträge aus den Zeitzeilen nach dem Übernehmen aller Vorschläge und den Zeitzeilen jetzt. Ohne Ziel-User zählen alle Zeiten, es gibt keinen offenen Betrag.
+- Projekte ohne Satz erscheinen ohne Betrag und zählen nicht in Summen. Nicht zuordenbare und nicht abrechenbare Work Items haben keinen Betrag.
+- Ein Satz je Projekt ohne Historie: Eine Änderung gilt auch für vergangene Zeiträume.
+- Beträge werden nirgends hin übertragen; Zeitzeilen, Übertragung und Prüfschritt bleiben unverändert.
+
 ## 6. Anzeige für externe Systeme
 
 Neutrale Anzeige der Zeitzeilen zur Übernahme von Hand in ein beliebiges externes System – ohne systemspezifisches Format.
@@ -258,12 +267,12 @@ Feldnamen, Werte und Arbeitstypen sind **nicht im Code fest verdrahtet**, sonder
 
 ## 9. UI (Umfang MVP)
 
-1. **Monatsübersicht:** Summen je Abrechnungsprojekt und Position, nicht abrechenbare Zeit als eigene Summe (gesamt und je Abrechnungsprojekt), Ampel für „Nicht zuordenbar“ und Warnungen.
+1. **Monatsübersicht:** Summen je Abrechnungsprojekt und Position, nicht abrechenbare Zeit als eigene Summe (gesamt und je Abrechnungsprojekt), Ampel für „Nicht zuordenbar“ und Warnungen, Umsatz netto je Abrechnungsprojekt und gesamt mit offenem Betrag (5.7).
 2. **Zeitzeilen für externe Systeme** (Abschnitt 6).
 3. **Nicht zuordenbar:** Liste mit Grund und Direktlink ins YouTrack-Ticket.
 4. **Dolibarr:** Vorschau (neu anzulegende Aufgaben, Umbenennungen, Zeitbuchungen), Übertragen, Anzeige fakturierter/gesperrter Einträge, Strukturwarnungen.
-5. **Einstellungen:** Mapping YouTrack-Projekt → Dolibarr-Projekt, Verbindungstest beider APIs inkl. Konfigurationsprüfung (8.1), Anzeige der aktiven Feldkonfiguration (nur lesend).
-6. **Prüfen** (nur mit Ziel-User, 5.6): Zeitraum Tag/Woche/Monat mit Vor/Zurück, gruppiert nach Tag. Je Work Item Ticket (Link), aufgelöstes Ziel, Arbeitstyp, Dauer, Text, Status (Vorschlag/übernommen); nicht zuordenbare gekennzeichnet. Dauer und Text editierbar (Vorschläge und übernommene), gespeichert direkt in YouTrack ohne lokale Kopie. Übernehmen je Zeile, je Tag und für den angezeigten Zeitraum; ungespeicherte Änderungen einer Zeile gehen mit. Je Tag die gerundeten Zeitzeilen je Ziel nach Übernahme aller Vorschläge des Tages. Zähler offener Vorschläge in der Navigation.
+5. **Einstellungen:** Mapping YouTrack-Projekt → Dolibarr-Projekt, Stundensatz je YouTrack-Projekt (5.7), Verbindungstest beider APIs inkl. Konfigurationsprüfung (8.1), Anzeige der aktiven Feldkonfiguration (nur lesend).
+6. **Prüfen** (nur mit Ziel-User, 5.6): Zeitraum Tag/Woche/Monat mit Vor/Zurück, gruppiert nach Tag. Je Work Item Ticket (Link), aufgelöstes Ziel, Arbeitstyp, Dauer, Text, Status (Vorschlag/übernommen); nicht zuordenbare gekennzeichnet. Dauer und Text editierbar (Vorschläge und übernommene), gespeichert direkt in YouTrack ohne lokale Kopie. Übernehmen je Zeile, je Tag und für den angezeigten Zeitraum; ungespeicherte Änderungen einer Zeile gehen mit. Je Tag die gerundeten Zeitzeilen je Ziel nach Übernahme aller Vorschläge des Tages. Zähler offener Vorschläge in der Navigation. Umsatz je Tag und für den Zeitraum mit offenem Betrag (5.7).
    Schreiben: direkt vor jedem Update das Work Item neu lesen; weicht es vom angezeigten Stand ab, nichts schreiben. Mehrere Work Items einzeln behandeln und am Ende melden, was übernommen und was übersprungen wurde. 403 = Meldung mit dem fehlenden Recht.
 
 UI, Doku und Fehlermeldungen auf Deutsch. Schreibzugriff auf YouTrack nur für „Prüfen“ (8).
@@ -291,6 +300,7 @@ UI, Doku und Fehlermeldungen auf Deutsch. Schreibzugriff auf YouTrack nur für �
 | Positionen bei Direktkunden | Möglich, aber optional. Ohne Ext-Projekt keine Anzeige für externe Systeme, nur Dolibarr-Buchungen. |
 | Übergang | Fließend, kein Stichtag. Ab sofort Zeiten in YouTrack statt direkt in Dolibarr erfassen. Bisherige Aufgaben und Zeiten in Dolibarr bleiben unangetastet; die App legt ihre Struktur daneben an. **Nichts wird gelöscht.** Hinweis: Dieselbe Zeit nicht zusätzlich von Hand in Dolibarr buchen – die App sieht manuelle Einträge nicht. |
 | Erfassung per Assistent | Ein Assistent legt Work Items aus Stichpunkten unter einem eigenen YouTrack-Benutzer an – **außerhalb von zeitbuch** direkt in YouTrack. Mit Ziel-User sind sie Vorschläge (5.6), die in zeitbuch geprüft und übernommen werden; ohne werden sie wie alle anderen behandelt. |
+| Umsatzanzeige | Nur Anzeige (5.7): Monatssicht mit Betrag je Abrechnungsprojekt und Gesamtsumme, „Prüfen“ je Tag und Zeitraum, jeweils mit offenem Betrag. Immer sichtbar. Nicht: Gültig-ab/Historie, Sätze je Ticket oder Position, andere Währungen, Umsatzsteuer, Übertragung nach Dolibarr. |
 | Schreibzugriff YouTrack | Nur für Vorschläge: Update bestehender Work Items mit den Feldern author, duration und text. Nicht: Work Items anlegen oder löschen, Tickets ändern, Work Item umhängen, Arbeitstyp oder Datum ändern, Übernahme zurücknehmen. |
 | Feldkonfiguration | Env-Variablen mit Defaults und Konfigurationsprüfung (8.1). |
 | Abrechenbarkeit | Work-Item-Attribut Abrechenbar (ja/nein), kein eigener Arbeitstyp. Leer = abrechenbar. |
@@ -307,7 +317,7 @@ Vorlage für Aufbau, Container und CI ist **vmdash** (github.com/maxkhl/vmdash) 
 
 - **Python 3.13 + Flask + waitress**, genau ein Prozess (waitress mit Threads). **Kein Go, kein PHP.**
 - Pakete im Container per **apt aus Debian trixie** (`python3-flask`, `python3-waitress`, `python3-requests`), nicht per pip – wie vmdash. Weitere Abhängigkeiten nur nach Rücksprache.
-- **SQLite** über das Standardmodul `sqlite3` im Volume `/data` (Übertragungsstand inkl. Dolibarr-IDs, „übertragen“-Häkchen, Mapping-Konfiguration). Schema-Versionierung über `PRAGMA user_version`, kein Migrations-Framework.
+- **SQLite** über das Standardmodul `sqlite3` im Volume `/data` (Übertragungsstand inkl. Dolibarr-IDs, „übertragen“-Häkchen, Mapping-Konfiguration samt Stundensätzen). Schema-Versionierung über `PRAGMA user_version`, kein Migrations-Framework.
 - **Frontend:** statisches HTML/CSS/Vanilla-JS, kein Build-Schritt, kein npm, keine CDN-Ressourcen (läuft offline im LAN).
 - **Keine eigene Anmeldung** – Authentik Forward Auth im NPM davor. Schreibende Requests nur mit `Content-Type: application/json`, sonst 415 (CSRF-Schutz, wie sapfav/vmdash).
 - `GET /healthz` für den Docker-Healthcheck (Python-Einzeiler, kein curl).

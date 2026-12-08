@@ -5,8 +5,8 @@ import pytest
 from app.config import FieldConfig
 from app.model import Issue, WorkItem
 from app.rules import (ASSIGNED, EMPTY, NONBILLABLE, POSITION, PROJECT, UNASSIGNABLE, Resolver,
-                       approved_only, assign, evaluate, format_decimal, format_hm, is_proposal,
-                       load_authors, round_up)
+                       amount_cents, approved_only, assign, evaluate, format_decimal, format_eur,
+                       format_hm, is_proposal, load_authors, revenue, round_up)
 
 YT = FieldConfig()
 D1 = date(2026, 10, 5)
@@ -427,3 +427,70 @@ def test_zuordnung_je_work_item():
     assert assign(res, wi("CON-10", 30, type=None)).reason == "Arbeitstyp fehlt"
     assert assign(res, wi("CON-10", 30, billable="nein")).status == NONBILLABLE
     assert assign(res, wi("CON-10", 0)).status == EMPTY
+
+
+# ------------------------------------------------------------ Umsatz
+
+def rows_of(items):
+    return run(items).rows
+
+
+@pytest.mark.parametrize("minutes, rate, cents", [
+    (60, 9000, 9000), (15, 9000, 2250), (90, 10000, 15000),
+    (15, 8550, 2138),  # 21,375 € → kaufmännisch 21,38 €
+    (45, 8550, 6413),  # 64,125 € → 64,13 €
+    (0, 9000, 0),
+])
+def test_betrag_je_zeitzeile(minutes, rate, cents):
+    assert amount_cents(minutes, rate) == cents
+
+
+def test_ohne_satz_kein_betrag():
+    assert amount_cents(60, None) is None
+
+
+def test_summe_aus_gerundeten_zeilen():
+    # zwei Zeitzeilen à 0:15 bei 85,50 €: je 21,38 € → 42,76 € (nicht 42,75 €)
+    rows = rows_of([wi("CON-10", 10), wi("CON-21", 10)])
+    rev = revenue(rows, rows, {"CON": 8550})[None]
+    assert (rev.cents, rev.open_cents, rev.rated) == (4276, 0, True)
+
+
+def test_summen_je_gruppe_und_projekt_ohne_satz():
+    issues = {**issues_beispiel(), "XSYS-1": project("XSYS-1", "Monitoring", bookable="ja")}
+    rows = run([wi("CON-10", 60), wi("CON-10", 30, day=D2), wi("CON-21", 45),
+                wi("XSYS-1", 120)], issues).rows
+    by_project = revenue(rows, rows, {"CON": 9000}, lambda r: r.billing_project)
+    assert by_project["CON-1"].cents == 13500  # 1:30 × 90 €
+    assert by_project["CON-20"].cents == 6750  # 0:45 × 90 €
+    assert "XSYS-1" not in by_project  # kein Satz: kein Betrag, nicht in der Summe
+    by_day = revenue(rows, rows, {"CON": 9000}, lambda r: r.date)
+    assert (by_day[D1].cents, by_day[D2].cents) == (15750, 4500)
+    assert revenue(rows, rows, {"CON": 9000})[None].cents == 20250
+    assert revenue(rows, rows, {}) == {}
+
+
+def test_offener_betrag_aus_zusaetzlichen_zeitzeilen():
+    approved = [by("max", minutes=20)]
+    proposals = [by("assistent", minutes=5), by("assistent", issue="CON-21", minutes=60)]
+    now = run(approved_only(approved + proposals, "max")).rows
+    after = run(approved + proposals).rows
+    rev = revenue(now, after, {"CON": 9000})[None]
+    # CON-2: 20 → 0:30, mit Vorschlag 25 → 0:30, also nichts offen; CON-20: 1:00 offen
+    assert (rev.cents, rev.open_cents) == (4500, 9000)
+
+
+def test_ohne_pruefschritt_kein_offener_betrag():
+    items = [by("max", minutes=20), by("assistent", minutes=50)]
+    rows = run(approved_only(items, "")).rows
+    rev = revenue(rows, rows, {"CON": 9000})[None]
+    # 20 + 50 = 70 Minuten → 1:15 → 1,25 h × 90 € = 112,50 €, alles zählt, nichts offen
+    assert (rev.cents, rev.open_cents) == (11250, 0)
+
+
+@pytest.mark.parametrize("cents, text", [
+    (0, "0,00 €"), (5, "0,05 €"), (123450, "1.234,50 €"), (100000000, "1.000.000,00 €"),
+    (-2550, "-25,50 €"),
+])
+def test_euro_formatierung(cents, text):
+    assert format_eur(cents) == text

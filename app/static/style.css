@@ -300,3 +300,10 @@ input.dur.invalid { border-color: var(--bad); }
 .row-actions { display: flex; flex-direction: column; gap: 4px; align-items: stretch; }
 .after { margin-top: 8px; }
 .after h3 { font-size: 13px; color: var(--muted); margin: 0 0 6px; font-weight: 600; }
+
+/* Umsatz */
+.open { color: var(--muted); font-size: 13px; font-weight: 400; white-space: nowrap; }
+.card .value .open { display: block; }
+.revenue { margin: 0 0 10px; }
+.day-head .revenue { margin: 0; font-weight: 600; }
+input.rate { width: 7em; text-align: right; }

@@ -19,6 +19,17 @@ from .sync import (StalePlan, SyncError, apply_plan, build_plan, check_booking_p
 log = logging.getLogger(__name__)
 
 SHORT_NAME = re.compile(r"[A-Za-z0-9_-]{1,50}")
+RATE = re.compile(r"(\d{1,5})(?:[,.](\d{1,2}))?")
+
+
+def parse_rate(value):
+    """Stundensatz aus der Oberfläche: „85“, „85,5“, „85,50“ → Cent; leer → None."""
+    if value is None or (isinstance(value, str) and not value.strip()):
+        return None
+    m = RATE.fullmatch(value.strip()) if isinstance(value, str) else None
+    if not m:
+        raise ApiError(400, "Stundensatz als Betrag in Euro angeben, z. B. 85 oder 85,50")
+    return int(m.group(1)) * 100 + int((m.group(2) or "0").ljust(2, "0"))
 
 # GET /projects filtert ohne societe->client->voir auf Geschäftspartner, bei denen der
 # API-Benutzer Vertriebsmitarbeiter ist (api_projects.class.php, index()).
@@ -265,6 +276,7 @@ def create_app(cfg=None, youtrack=None, dolibarr=None, startup_check=False):
             "dolibarr_hint": (NO_DOLIBARR_PROJECTS
                               if not lists["dolibarr"][0] and not lists["dolibarr"][1] else None),
             "field_config": cfg.yt.as_list(),
+            "rates": db.rates(),
         })
 
     @app.post("/api/settings/projects")
@@ -283,6 +295,16 @@ def create_app(cfg=None, youtrack=None, dolibarr=None, startup_check=False):
                 raise ApiError(400, "Ungültige Dolibarr-Projekt-ID")
         db.set_project(short, doli)
         return jsonify({"ok": True, "projects": db.projects()})
+
+    @app.post("/api/settings/rate")
+    def save_rate():
+        data = body()
+        short = data.get("short_name")
+        if not isinstance(short, str) or not SHORT_NAME.fullmatch(short):
+            raise ApiError(400, "Ungültiges YouTrack-Projekt")
+        if not db.set_rate(short, parse_rate(data.get("hourly_rate"))):
+            raise ApiError(404, f"YouTrack-Projekt {short} ist nicht eingerichtet")
+        return jsonify({"ok": True, "rates": db.rates()})
 
     @app.delete("/api/settings/projects/<short>")
     def delete_project(short):

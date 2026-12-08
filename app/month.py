@@ -4,7 +4,8 @@ import calendar
 import re
 from datetime import date
 
-from .rules import PROJECT, approved_only, evaluate, format_decimal, format_hm, is_proposal
+from .rules import (PROJECT, approved_only, evaluate, format_decimal, format_eur, format_hm,
+                    is_proposal, revenue)
 
 
 def parse_month(value):
@@ -20,17 +21,29 @@ def duration(minutes):
     return {"minutes": minutes, "hm": format_hm(minutes), "decimal": format_decimal(minutes)}
 
 
+def _load(youtrack, db, yt, month):
+    start, end = parse_month(month)
+    projects = [p["short_name"] for p in db.projects()]
+    return youtrack.load(start, end, projects, yt)
+
+
 def load_month(youtrack, db, yt, month):
     """→ (Result der Regeln, Tickets, offene Vorschläge). Nur gemappte YouTrack-Projekte.
 
     Vorschläge (author ≠ ZEITBUCH_YT_APPROVED_AUTHOR) fließen nicht ins Result und damit
     weder in Zeitzeilen noch in den übertragen-Zustand oder nach Dolibarr.
     """
-    start, end = parse_month(month)
-    projects = [p["short_name"] for p in db.projects()]
-    items, issues = youtrack.load(start, end, projects, yt)
+    items, issues = _load(youtrack, db, yt, month)
     proposals = [wi for wi in items if is_proposal(wi, yt.approved_author)]
     return evaluate(approved_only(items, yt.approved_author), issues, yt), issues, proposals
+
+
+def money(rev):
+    """Umsatz für die Anzeige; None, wenn keine Zeitzeile einen Stundensatz hat."""
+    if rev is None or not rev.rated:
+        return None
+    return {"cents": rev.cents, "text": format_eur(rev.cents),
+            "open_cents": rev.open_cents, "open_text": format_eur(rev.open_cents)}
 
 
 def transfer_state(row, snapshot):
@@ -48,7 +61,14 @@ def transfer_state(row, snapshot):
 
 
 def month_view(youtrack, db, yt, month):
-    result, issues, proposals = load_month(youtrack, db, yt, month)
+    items, issues = _load(youtrack, db, yt, month)
+    proposals = [wi for wi in items if is_proposal(wi, yt.approved_author)]
+    result = evaluate(approved_only(items, yt.approved_author), issues, yt)
+    # Zeitzeilen nach dem Übernehmen aller Vorschläge – nur für den offenen Betrag
+    after = evaluate(items, issues, yt) if proposals else result
+    rates = db.rates()
+    by_project = revenue(result.rows, after.rows, rates, lambda r: r.billing_project)
+    total_revenue = revenue(result.rows, after.rows, rates).get(None)
     snapshots = db.transfers(month)
     url = youtrack.issue_url
 
@@ -103,6 +123,11 @@ def month_view(youtrack, db, yt, month):
             "target": row.target, "label": row.label, "target_kind": row.target_kind,
             "ext_key": row.ext_key, "minutes": 0})
         t["minutes"] += row.minutes
+    # Abrechnungsprojekte, die erst nach dem Übernehmen von Vorschlägen Zeitzeilen hätten
+    for row in after.rows:
+        rev = by_project.get(row.billing_project)
+        if rev and rev.open_cents:
+            project_entry(row.billing_project, row.billing_project_label, row.yt_project)
     # Nicht abrechenbar: eigene Summe je Abrechnungsprojekt (roh, nicht gerundet, nie gebucht)
     for n in result.nonbillable:
         if n.billing_project:
@@ -117,6 +142,7 @@ def month_view(youtrack, db, yt, month):
         targets = sorted(proj.pop("targets").values(),
                          key=lambda t: (t["target_kind"] != PROJECT, t["label"]))
         overview_list.append({**proj, **duration(proj["minutes"]),
+                              "revenue": money(by_project.get(proj["billing_project"])),
                               "nonbillable": duration(proj.pop("nonbillable_minutes")),
                               "targets": [{**t, **duration(t["minutes"])} for t in targets]})
 
@@ -140,5 +166,6 @@ def month_view(youtrack, db, yt, month):
             "open": sum(1 for r in rows if r["external"] and not r["transfer"]),
             "proposals": len(proposals),
             "proposals_duration": duration(sum(wi.minutes for wi in proposals)),
+            "revenue": money(total_revenue),
         },
     }

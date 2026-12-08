@@ -1,4 +1,4 @@
-"""SQLite-Speicher: Mapping, „übertragen“-Häkchen, Dolibarr-IDs.
+"""SQLite-Speicher: Mapping, Stundensätze, „übertragen“-Häkchen, Dolibarr-IDs.
 
 Schema-Version über PRAGMA user_version; jede Migration ist ein Eintrag in
 MIGRATIONS und läuft genau einmal.
@@ -49,6 +49,10 @@ MIGRATIONS = [
         synced_at TEXT NOT NULL
     );
     """,
+    # 2 – Stundensatz je YouTrack-Projekt in Cent, nur für die Umsatzanzeige; NULL = kein Satz
+    """
+    ALTER TABLE yt_project ADD COLUMN hourly_rate_cents INTEGER;
+    """,
 ]
 
 
@@ -91,7 +95,8 @@ class Database:
     # ------------------------------------------------------------ Mapping
     def projects(self):
         with self.conn() as con:
-            rows = con.execute("SELECT * FROM yt_project ORDER BY short_name").fetchall()
+            rows = con.execute("SELECT short_name, dolibarr_project_id FROM yt_project "
+                               "ORDER BY short_name").fetchall()
         return [dict(r) for r in rows]
 
     def set_project(self, short_name, dolibarr_project_id):
@@ -100,6 +105,21 @@ class Database:
                 "INSERT INTO yt_project (short_name, dolibarr_project_id) VALUES (?, ?) "
                 "ON CONFLICT(short_name) DO UPDATE SET dolibarr_project_id = excluded.dolibarr_project_id",
                 (short_name, dolibarr_project_id))
+
+    def rates(self):
+        """Stundensätze in Cent: Kurzname → Cent, nur Projekte mit Satz."""
+        with self.conn() as con:
+            rows = con.execute("SELECT short_name, hourly_rate_cents FROM yt_project "
+                               "WHERE hourly_rate_cents IS NOT NULL").fetchall()
+        return {r["short_name"]: r["hourly_rate_cents"] for r in rows}
+
+    def set_rate(self, short_name, cents):
+        """Stundensatz eines eingerichteten Projekts; None = kein Satz. → False, wenn es das
+        Projekt nicht gibt."""
+        with self.conn() as con:
+            cur = con.execute("UPDATE yt_project SET hourly_rate_cents = ? WHERE short_name = ?",
+                              (cents, short_name))
+            return cur.rowcount == 1
 
     def delete_project(self, short_name):
         with self.conn() as con:

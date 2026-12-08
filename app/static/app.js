@@ -150,6 +150,16 @@ function parseHm(s) {
   return m ? Number(m[1]) * 60 + Number(m[2]) : null;
 }
 
+// Umsatz: „1.234,50 €“ plus „+ 12,50 € offen“; leer, wenn es keinen Stundensatz gibt
+function money(r, empty = "") {
+  if (!r) return empty;
+  return `${esc(r.text)}${r.open_cents ? ` <span class="open">+ ${esc(r.open_text)} offen</span>` : ""}`;
+}
+
+function rateInput(cents) {
+  return cents === undefined || cents === null ? "" : (cents / 100).toFixed(2).replace(".", ",");
+}
+
 function duration(d) {
   return `${esc(d.hm)} <span class="muted">(${esc(d.decimal)})</span>`;
 }
@@ -306,6 +316,7 @@ function renderOverview(el) {
     <div class="card ${t.problems ? "bad" : ""}"><div class="label">Nicht zuordenbar</div><div class="value">${t.problems}</div></div>
     <div class="card ${t.changed ? "warn" : ""}"><div class="label">Übertragen, aber geändert</div><div class="value">${t.changed}</div></div>
     <div class="card"><div class="label">Nicht abrechenbar (roh, nicht gebucht)</div><div class="value">${esc(t.nonbillable.hm)} <small>${esc(t.nonbillable.decimal)}</small></div></div>
+    <div class="card"><div class="label">Umsatz netto</div><div class="value">${money(t.revenue, "–")}</div></div>
   </div>`;
 
   if (t.proposals) {
@@ -324,18 +335,18 @@ function renderOverview(el) {
   } else {
     html += `<div class="table-wrap"><table><thead><tr>
       <th>Abrechnungsprojekt / Position</th><th>Externe Kennung</th><th class="num">Stunden</th><th class="num">Dezimal</th>
-      <th class="num">Nicht abrechenbar</th>
+      <th class="num">Nicht abrechenbar</th><th class="num">Betrag netto</th>
       </tr></thead><tbody>`;
     for (const p of d.overview) {
       const nb = p.nonbillable.minutes ? `${esc(p.nonbillable.hm)}` : "";
       const title = p.billing_project ? `${link(p.url, p.billing_project)} ${esc(p.label)}` : `<em>${esc(p.label)}</em>`;
       html += `<tr class="group"><td>${title} <span class="muted">· ${esc(p.yt_project)}</span></td>
         <td></td><td class="num">${p.minutes ? esc(p.hm) : ""}</td><td class="num">${p.minutes ? esc(p.decimal) : ""}</td>
-        <td class="num muted">${nb}</td></tr>`;
+        <td class="num muted">${nb}</td><td class="num">${money(p.revenue)}</td></tr>`;
       for (const x of p.targets) {
         const label = x.target_kind === "project" ? `<em>Projektebene</em>` : `${esc(x.target)} ${esc(x.label)}`;
         html += `<tr class="sub"><td>${label}</td><td class="mono">${esc(x.ext_key || "")}</td>
-          <td class="num">${esc(x.hm)}</td><td class="num">${esc(x.decimal)}</td><td></td></tr>`;
+          <td class="num">${esc(x.hm)}</td><td class="num">${esc(x.decimal)}</td><td></td><td></td></tr>`;
       }
     }
     html += `</tbody></table></div>`;
@@ -533,11 +544,13 @@ function renderSettings(el) {
   if (s.youtrack_error) html += `<div class="notice bad">YouTrack: ${esc(s.youtrack_error)}</div>`;
   if (s.dolibarr_error) html += `<div class="notice bad">Dolibarr: ${esc(s.dolibarr_error)}</div>`;
   if (s.dolibarr_hint) html += `<div class="notice warn">${esc(s.dolibarr_hint)}</div>`;
-  html += `<div class="table-wrap"><table><thead><tr><th>YouTrack-Projekt</th><th>Dolibarr-Projekt</th><th></th></tr></thead><tbody>`;
-  if (!s.projects.length) html += `<tr><td colspan="3" class="muted">Noch keine Projekte.</td></tr>`;
+  html += `<div class="table-wrap"><table><thead><tr><th>YouTrack-Projekt</th><th>Dolibarr-Projekt</th><th>Stundensatz netto</th><th></th></tr></thead><tbody>`;
+  if (!s.projects.length) html += `<tr><td colspan="4" class="muted">Noch keine Projekte.</td></tr>`;
   for (const p of s.projects) {
     html += `<tr><td><strong>${esc(p.short_name)}</strong> <span class="muted">${esc(ytName.get(p.short_name) || "")}</span></td>
       <td><select data-map="${esc(p.short_name)}">${doliOptions(p.dolibarr_project_id)}</select></td>
+      <td class="nowrap"><input class="rate" type="text" inputmode="decimal" data-rate="${esc(p.short_name)}"
+        value="${esc(rateInput(s.rates[p.short_name]))}" placeholder="kein Satz" aria-label="Stundensatz in Euro"> €/h</td>
       <td><button class="btn small" type="button" data-remove="${esc(p.short_name)}">Entfernen</button></td></tr>`;
   }
   const free = s.youtrack_projects.filter((p) => !mapped.has(p.short_name));
@@ -545,7 +558,8 @@ function renderSettings(el) {
     <div class="actions"><select id="add-project" ${free.length ? "" : "disabled"}>
       ${free.map((p) => `<option value="${esc(p.short_name)}">${esc(p.short_name)} – ${esc(p.name)}</option>`).join("")}
     </select><button class="btn" type="button" data-action="add-project" ${free.length ? "" : "disabled"}>Projekt hinzufügen</button>
-    <span class="muted">Ohne Dolibarr-Projekt erscheinen die Zeiten nur in der Anzeige für externe Systeme.</span></div>`;
+    <span class="muted">Ohne Dolibarr-Projekt erscheinen die Zeiten nur in der Anzeige für externe Systeme.
+    Der Stundensatz dient nur der Umsatzanzeige; leer = kein Betrag.</span></div>`;
 
   html += `<h2>Verbindungstest</h2><div class="actions"><button class="btn" type="button" data-action="check">Verbindungen und Konfiguration prüfen</button></div>`;
   const c = state.check;
@@ -770,6 +784,9 @@ function renderReview(el) {
     return;
   }
 
+  if (d.totals.revenue) {
+    html += `<p class="revenue">Umsatz netto im Zeitraum: <strong>${money(d.totals.revenue)}</strong></p>`;
+  }
   html += `<p class="muted">Vorschlag = Work Item, dessen Autor nicht <strong>${esc(d.approved_author)}</strong> ist. Vorschläge zählen erst nach dem
     Übernehmen für Zeitzeilen und Dolibarr. Dauer und Text werden direkt in YouTrack gespeichert.</p>`;
   if (!d.days.length) {
@@ -781,6 +798,7 @@ function renderReview(el) {
     const n = proposalsOf(day).length;
     html += `<div class="day-head"><h2>${fmtDate(day.date)}</h2>
       <span class="muted">${day.items.length} Work Item(s), ${n} Vorschlag/Vorschläge</span>
+      ${day.revenue ? `<span class="revenue">${money(day.revenue)}</span>` : ""}
       ${n ? `<button class="btn small" type="button" data-approve-day="${esc(day.date)}">Tag übernehmen (${n})</button>` : ""}</div>`;
     html += `<div class="table-wrap"><table><thead><tr>
       <th>Ticket</th><th>Ziel</th><th>Arbeitstyp</th><th class="num">Dauer</th><th>Text</th><th>Status</th><th></th>
@@ -906,6 +924,19 @@ async function saveMapping(short, dolibarrId) {
   render();
 }
 
+async function saveRate(short, value) {
+  try {
+    const r = await api("POST", "/api/settings/rate", { short_name: short, hourly_rate: value });
+    state.settings.rates = r.rates;
+    state.review.data = null;
+    showError("");
+    await loadMonth();
+  } catch (e) {
+    showError(`Stundensatz nicht gespeichert: ${e.message}`);
+  }
+  render();
+}
+
 async function removeMapping(short) {
   if (!window.confirm(`${short} entfernen? Zeiten aus diesem Projekt werden dann nicht mehr ausgewertet.`)) return;
   try {
@@ -992,6 +1023,7 @@ document.addEventListener("change", (ev) => {
   const t = ev.target;
   if (t.dataset.transfer) return setTransfer(t.dataset.transfer, t.checked);
   if (t.dataset.map) return saveMapping(t.dataset.map, t.value);
+  if (t.dataset.rate) return saveRate(t.dataset.rate, t.value);
   if (t.id === "filter-day") { state.filterDay = t.value; return render(); }
   if (t.id === "filter-project") { state.filterProject = t.value; return render(); }
   if (t.id === "month" && t.value) return setMonth(t.value);

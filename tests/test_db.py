@@ -37,3 +37,31 @@ def test_datei_ist_sqlite(tmp_path):
     con = sqlite3.connect(tmp_path / "z.db")
     tables = {r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     assert {"yt_project", "transfer", "dolibarr_task", "dolibarr_time"} <= tables
+
+
+def test_migration_stundensatz_behaelt_daten(tmp_path):
+    # Datenbank auf Schema-Version 1, wie vor dem Stundensatz
+    path = tmp_path / "alt.db"
+    con = sqlite3.connect(path)
+    con.executescript(MIGRATIONS[0])
+    con.execute("PRAGMA user_version = 1")
+    con.execute("INSERT INTO yt_project VALUES ('CON', 4)")
+    con.commit()
+    con.close()
+    db = Database(path)
+    assert db.version == len(MIGRATIONS) >= 2
+    assert db.projects() == [{"short_name": "CON", "dolibarr_project_id": 4}]
+    assert db.rates() == {}
+
+
+def test_stundensatz(tmp_path):
+    db = Database(tmp_path / "z.db")
+    db.set_project("CON", 7)
+    db.set_project("ABC", None)
+    assert db.set_rate("CON", 9550)
+    assert db.rates() == {"CON": 9550}
+    db.set_project("CON", 8)  # Mapping ändern lässt den Satz stehen
+    assert db.rates() == {"CON": 9550}
+    assert db.set_rate("CON", None)
+    assert db.rates() == {}
+    assert not db.set_rate("XYZ", 100)  # nicht eingerichtet

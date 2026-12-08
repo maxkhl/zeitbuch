@@ -301,6 +301,56 @@ def evaluate(work_items, issues, yt):
     return Result(result_rows, problems, nonbillable)
 
 
+# ------------------------------------------------------------ Umsatz (nur Anzeige)
+
+def amount_cents(minutes, rate_cents):
+    """Betrag einer gerundeten Zeitzeile in Cent: Stunden × Stundensatz, kaufmännisch auf
+    Cent gerundet. None, wenn es keinen Satz gibt."""
+    if rate_cents is None:
+        return None
+    return (minutes * rate_cents * 2 + 60) // 120  # = round-half-up(minutes * rate / 60)
+
+
+@dataclass
+class Revenue:
+    cents: int = 0  # übernommene Zeitzeilen mit Satz
+    open_cents: int = 0  # kämen nach dem Übernehmen aller Vorschläge hinzu
+    rated: bool = False  # mindestens eine Zeitzeile mit Satz
+
+
+def revenue(rows, rows_after, rates, group=lambda row: None):
+    """Umsatz je Gruppe → {Gruppe: Revenue}.
+
+    rows: Zeitzeilen der übernommenen Work Items, rows_after: Zeitzeilen nach dem Übernehmen
+    aller Vorschläge (ohne Prüfschritt dieselben). Betrag je Zeitzeile auf Cent gerundet, Summen
+    sind Summen der Zeilenbeträge. Offen = Beträge danach minus Beträge jetzt. Zeitzeilen von
+    YouTrack-Projekten ohne Satz (rates: Kurzname → Cent) zählen nicht.
+    """
+    result = {}
+
+    def add(row, attr, sign):
+        cents = amount_cents(row.minutes, rates.get(row.yt_project))
+        if cents is None:
+            return
+        rev = result.setdefault(group(row), Revenue())
+        rev.rated = True
+        setattr(rev, attr, getattr(rev, attr) + sign * cents)
+
+    for row in rows:
+        add(row, "cents", 1)
+        add(row, "open_cents", -1)
+    for row in rows_after:
+        add(row, "open_cents", 1)
+    return result
+
+
+def format_eur(cents):
+    """123450 → 1.234,50 €"""
+    sign = "-" if cents < 0 else ""
+    euros, rest = divmod(abs(cents), 100)
+    return f"{sign}{euros:,}".replace(",", ".") + f",{rest:02d} €"
+
+
 def format_hm(minutes):
     """1:45"""
     return f"{minutes // 60}:{minutes % 60:02d}"

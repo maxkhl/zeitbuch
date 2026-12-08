@@ -16,9 +16,9 @@ import threading
 from datetime import date, timedelta
 
 from .backends import BackendError
-from .month import duration, parse_month
-from .rules import (ASSIGNED, NONBILLABLE, PROJECT, UNASSIGNABLE, Resolver, assign,
-                    evaluate, is_proposal)
+from .month import duration, money, parse_month
+from .rules import (ASSIGNED, NONBILLABLE, PROJECT, UNASSIGNABLE, Resolver, approved_only,
+                    assign, evaluate, is_proposal, revenue)
 
 PERIODS = ("day", "week", "month")
 MAX_MINUTES = 24 * 60
@@ -85,6 +85,11 @@ def review_view(youtrack, db, yt, period, day):
     url = youtrack.issue_url
     # Zeitzeilen, wie sie nach dem Übernehmen aller Vorschläge entstehen (Zeilen sind je Tag)
     after = evaluate(items, issues, yt)
+    # Umsatz: übernommene Zeitzeilen, offen = was nach dem Übernehmen hinzukäme
+    now = evaluate(approved_only(items, yt.approved_author), issues, yt)
+    rates = db.rates()
+    by_day = revenue(now.rows, after.rows, rates, lambda r: r.date)
+    total_revenue = revenue(now.rows, after.rows, rates).get(None)
 
     days = {}
 
@@ -133,6 +138,8 @@ def review_view(youtrack, db, yt, period, day):
             "external": row.external, "url": url(row.target), "raw_minutes": row.raw_minutes,
             **duration(row.minutes), "description": row.description})
 
+    for d, entry in days.items():
+        entry["revenue"] = money(by_day.get(d))
     result_days = [days[k] for k in sorted(days)]
     all_items = [i for d in result_days for i in d["items"]]
     return {
@@ -146,6 +153,7 @@ def review_view(youtrack, db, yt, period, day):
             "items": len(all_items),
             "proposals": sum(d["proposals"] for d in result_days),
             "unassignable": sum(1 for i in all_items if i["status"] == UNASSIGNABLE),
+            "revenue": money(total_revenue),
         },
     }
 

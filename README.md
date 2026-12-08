@@ -51,7 +51,8 @@ Variablen aus `.env.example` im Env-Bereich des Stacks setzen. Secrets gehören
 nur dorthin – nie ins Image, nie ins Repo.
 
 Danach unter **Einstellungen** die YouTrack-Projekte hinzufügen, je Projekt das
-Dolibarr-Projekt wählen und den **Verbindungstest** ausführen.
+Dolibarr-Projekt wählen, optional den Stundensatz für die
+[Umsatzanzeige](#umsatzanzeige) eintragen und den **Verbindungstest** ausführen.
 
 ### Fertiges Image aus GHCR
 
@@ -246,10 +247,12 @@ Oben den Monat wählen. „Neu laden“ liest YouTrack erneut.
   Zeilen haben sich geändert; neutrale Hinweise wie „nicht prüfbar“ färben sie
   nicht), nicht abrechenbare Zeit als eigene Summe gesamt und je
   Abrechnungsprojekt (Rohzeit, nicht gerundet) mit Einzelliste. Offene
-  Vorschläge des Monats stehen als Hinweis darüber.
+  Vorschläge des Monats stehen als Hinweis darüber. Umsatz netto des Monats
+  und je Abrechnungsprojekt, siehe [Umsatzanzeige](#umsatzanzeige).
 - **Prüfen** (nur mit `ZEITBUCH_YT_APPROVED_AUTHOR`): siehe
   [Vorschläge übernehmen](#vorschläge-übernehmen). Die Zahl am Reiter sind die
-  offenen Vorschläge des oben gewählten Monats.
+  offenen Vorschläge des oben gewählten Monats. Umsatz je Tag und für den
+  angezeigten Zeitraum.
 - **Externe Systeme:** Zeitzeilen mit Copy-Button je Feld; Dauer als `1:45` und
   `1,75h`. Häkchen „übertragen“ setzen, sobald die Zeile im externen System
   steht. Ändert sich eine markierte Zeile später, wird sie gelb mit alt → neu
@@ -260,8 +263,29 @@ Oben den Monat wählen. „Neu laden“ liest YouTrack erneut.
   Buchungen samt Status (neu, geändert, unverändert, fakturiert) und Warnungen.
   „Nach Dolibarr übertragen“ führt genau diese Vorschau aus; hat sich seither
   etwas geändert, bricht zeitbuch ab und zeigt die neue Vorschau.
-- **Einstellungen:** Mapping, Verbindungstest mit Konfigurationsprüfung, aktive
-  Feldkonfiguration (nur lesend).
+- **Einstellungen:** Mapping, Stundensatz je YouTrack-Projekt, Verbindungstest
+  mit Konfigurationsprüfung, aktive Feldkonfiguration (nur lesend).
+
+### Umsatzanzeige
+
+Reine Anzeige, wie viel die erfassten Zeiten wert sind. Es wird nichts nach
+YouTrack oder Dolibarr gesendet.
+
+- **Stundensatz** je YouTrack-Projekt unter **Einstellungen** neben dem
+  Dolibarr-Mapping, netto in Euro (z. B. `85` oder `85,50`). Leer = kein Satz:
+  Für das Projekt erscheint kein Betrag, und es zählt nicht in die Summen. Ein
+  Satz gilt ohne Historie – nach einer Änderung rechnen auch vergangene Monate
+  mit dem neuen Wert.
+- **Betrag** je gerundeter Zeitzeile = Stunden × Stundensatz, auf Cent gerundet;
+  Summen sind Summen dieser Zeilenbeträge. Es zählen nur abrechenbare,
+  zugeordnete und übernommene Zeiten; nicht zuordenbare und nicht abrechenbare
+  Work Items haben keinen Betrag.
+- **„+ x € offen“**: Betrag, der durch das Übernehmen der offenen Vorschläge
+  hinzukäme (berechnet aus den gerundeten Zeitzeilen danach). Er zählt nicht in
+  die Summe. Ohne `ZEITBUCH_YT_APPROVED_AUTHOR` zählen alle Zeiten, und es gibt
+  keinen offenen Betrag.
+- **Übersicht:** Umsatz des Monats als Karte und je Abrechnungsprojekt in der
+  Tabelle. **Prüfen:** Umsatz je Tag und für den angezeigten Zeitraum.
 
 ## Vorschläge übernehmen
 
@@ -336,8 +360,9 @@ verwaist an.
 
 ## Datensicherung
 
-Gesichert werden muss nur die SQLite-Datei. Sie enthält das Mapping, die
-Häkchen „übertragen“ und die Zuordnung zu Dolibarr-Aufgaben und -Buchungen.
+Gesichert werden muss nur die SQLite-Datei. Sie enthält das Mapping samt
+Stundensätzen, die Häkchen „übertragen“ und die Zuordnung zu Dolibarr-Aufgaben
+und -Buchungen.
 Ohne diese Zuordnung würde zeitbuch Aufgaben und Buchungen neu anlegen.
 
 Konsistente Kopie im laufenden Betrieb (WAL-Modus, daher nicht einfach die
@@ -385,7 +410,8 @@ Alle Antworten JSON; Fehler als `{"error": "…"}`. Schreibende Requests nur mit
 | POST | `/api/transfer` | `{"row": {…}, "done": true\|false}` – Häkchen setzen/entfernen |
 | GET | `/api/dolibarr/preview?month=JJJJ-MM` | Vorschau, schreibt nichts |
 | POST | `/api/dolibarr/apply` | `{"month", "fingerprint"}` – führt die Vorschau aus (409 bei veralteter Vorschau) |
-| GET | `/api/settings` | Mapping, verfügbare Projekte, Feldkonfiguration |
+| GET | `/api/settings` | Mapping, Stundensätze (Cent), verfügbare Projekte, Feldkonfiguration |
+| POST | `/api/settings/rate` | `{"short_name", "hourly_rate"}` – Stundensatz in Euro als Text (`"85,50"`), leer = kein Satz |
 | POST | `/api/settings/projects` | `{"short_name", "dolibarr_project_id"}` – Mapping anlegen/ändern |
 | DELETE | `/api/settings/projects/<KURZNAME>` | Mapping entfernen |
 | POST | `/api/check` | Verbindungstest und Konfigurationsprüfung |
