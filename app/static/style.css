@@ -330,3 +330,7 @@ input.rate { width: 7em; text-align: right; }
 .issue-card p { margin: 0; }
 .issue-card .ic-path { color: var(--muted); }
 .issue-card .ic-desc { color: var(--muted); white-space: normal; overflow-wrap: anywhere; }
+
+/* Umsatz in „Prüfen“: Tabellenziffern, Breite beim Hochzählen fest (min-width per Skript) */
+.amount { display: inline-block; text-align: right; font-variant-numeric: tabular-nums; }
+.open[hidden] { display: none; }

@@ -35,6 +35,8 @@ const state = {
     result: null, // Ergebnis des letzten Speicherns/Übernehmens
     pending: null, // laufender Vorgang: {kind: row-save|row-approve|day|all, id|date}
     anchor: null, // {sel, top}: bleibt beim Schreiben an derselben Stelle im Fenster
+    countFrom: null, // zuletzt angezeigte Beträge {Schlüssel: {cents, open_cents}} fürs Hochzählen
+    counting: [], // laufendes Hochzählen
     edits: {}, // Work-Item-ID → {hm, text}, noch nicht gespeichert
   },
 };
@@ -162,6 +164,14 @@ function parseHm(s) {
 function money(r, empty = "") {
   if (!r) return empty;
   return `${esc(r.text)}${r.open_cents ? ` <span class="open">+ ${esc(r.open_text)} offen</span>` : ""}`;
+}
+
+// Wie format_eur auf dem Server: 123450 → „1.234,50 €“
+function fmtEur(cents) {
+  const sign = cents < 0 ? "-" : "";
+  const abs = Math.abs(cents);
+  const euros = String(Math.floor(abs / 100)).replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+  return `${sign}${euros},${String(abs % 100).padStart(2, "0")} €`;
 }
 
 function rateInput(cents) {
@@ -643,6 +653,7 @@ function discardEdits() {
 
 async function loadReview(keepResult = false, keepError = false) {
   const rv = state.review;
+  if (!rv.busy) finishCounting();
   if (!rv.date) rv.date = defaultReviewDate();
   rv.loading = true;
   if (!keepResult) rv.result = null;
@@ -755,6 +766,9 @@ async function saveReview(items, approve, question, origin = { kind: "all" }) {
   if (!entries.length) return;
   if (question && !window.confirm(question)) return;
   // Die Liste bleibt stehen; Buttons sind bis nach dem Neuladen gesperrt
+  finishCounting();
+  const shownBefore = revenueSnapshot();
+  rv.countFrom = shownBefore;
   rv.busy = true;
   rv.pending = origin;
   rv.anchor = anchorFor(origin);
@@ -780,6 +794,8 @@ async function saveReview(items, approve, question, origin = { kind: "all" }) {
   focusAfter(origin);
   restoreAnchor();
   rv.anchor = null;
+  rv.countFrom = null;
+  countUp(shownBefore);
   if (origin.kind === "all") {
     const notice = $("#tab-review .notice");
     if (notice) notice.scrollIntoView({ block: "nearest" });
@@ -860,7 +876,7 @@ function renderReview(el) {
   }
 
   if (d.totals.revenue) {
-    html += `<p class="revenue">Umsatz netto im Zeitraum: <strong>${money(d.totals.revenue)}</strong></p>`;
+    html += `<p class="revenue">Umsatz netto im Zeitraum: <strong>${reviewMoney("total", d.totals.revenue)}</strong></p>`;
   }
   html += `<p class="muted">Vorschlag = Work Item, dessen Autor nicht <strong>${esc(d.approved_author)}</strong> ist. Vorschläge zählen erst nach dem
     Übernehmen für Zeitzeilen und Dolibarr. Dauer und Text werden direkt in YouTrack gespeichert.</p>`;
@@ -873,7 +889,7 @@ function renderReview(el) {
     const n = proposalsOf(day).length;
     html += `<div class="day-head" data-day-head="${esc(day.date)}"><h2>${fmtDate(day.date)}</h2>
       <span class="muted">${day.items.length} Work Item(s), ${n} Vorschlag/Vorschläge</span>
-      ${day.revenue ? `<span class="revenue">${money(day.revenue)}</span>` : ""}
+      ${day.revenue ? `<span class="revenue">${reviewMoney(`day:${day.date}`, day.revenue)}</span>` : ""}
       ${n ? `<button class="btn small" type="button" data-approve-day="${esc(day.date)}"${busyAttr("day", day.date)} ${off}>${
         running("day", day.date) ? "Übernehme …" : `Tag übernehmen (${n})`}</button>` : ""}</div>`;
     html += `<div class="table-wrap"><table><thead><tr>
@@ -935,6 +951,89 @@ function onReviewInput(t) {
   if (btn) btn.disabled = !dirty || state.review.busy;
 }
 
+
+
+// ------------------------------------------------------------------ Prüfen: Umsatz zählt hoch
+
+const COUNT_MS = 700;
+
+// Betrag in „Prüfen“: während des Schreibens und Neuladens der zuletzt angezeigte Wert, damit
+// das Hochzählen dort beginnt. Der offene Betrag ist immer im Markup, bei 0 versteckt.
+function reviewMoney(key, r) {
+  const shown = (state.review.countFrom && state.review.countFrom[key]) || r;
+  return `<span class="amount" data-amount="${esc(key)}">${esc(fmtEur(shown.cents))}</span> <span class="open"
+    data-amount-open="${esc(key)}"${shown.open_cents ? "" : " hidden"}>+ <span class="amount">${esc(fmtEur(shown.open_cents))}</span> offen</span>`;
+}
+
+function revenueSnapshot() {
+  const d = state.review.data;
+  const snap = {};
+  if (!d) return snap;
+  if (d.totals.revenue) snap.total = { cents: d.totals.revenue.cents, open_cents: d.totals.revenue.open_cents };
+  for (const day of d.days) {
+    if (day.revenue) snap[`day:${day.date}`] = { cents: day.revenue.cents, open_cents: day.revenue.open_cents };
+  }
+  return snap;
+}
+
+function finishCounting() {
+  for (const c of state.review.counting) c.done();
+  state.review.counting = [];
+}
+
+// Breite während des Zählens festhalten: die breitere von Ziel- und Starttext; danach steht
+// wieder der Starttext da
+function holdWidth(el, from, to) {
+  el.textContent = to;
+  const width = el.getBoundingClientRect().width;
+  el.textContent = from;
+  el.style.minWidth = `${Math.max(width, el.getBoundingClientRect().width)}px`;
+}
+
+// Zählt alle geänderten Beträge vom zuletzt angezeigten (from) zum Wert aus den Daten
+function countUp(from) {
+  const d = state.review.data;
+  if (!d) return;
+  const now = { total: d.totals.revenue };
+  for (const day of d.days) now[`day:${day.date}`] = day.revenue;
+  const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  for (const [key, to] of Object.entries(now)) {
+    const old = from[key];
+    if (!to || !old || (old.cents === to.cents && old.open_cents === to.open_cents)) continue;
+    const el = $(`#tab-review [data-amount="${CSS.escape(key)}"]`);
+    const openWrap = $(`#tab-review [data-amount-open="${CSS.escape(key)}"]`);
+    if (!el || !openWrap) continue;
+    const openEl = openWrap.querySelector(".amount");
+    const done = () => {
+      el.textContent = to.text; // am Ende exakt der Wert aus den Daten
+      openEl.textContent = to.open_text;
+      openWrap.hidden = !to.open_cents;
+      el.style.minWidth = "";
+      openEl.style.minWidth = "";
+    };
+    if (reduce) { done(); continue; }
+    openWrap.hidden = !(old.open_cents || to.open_cents);
+    holdWidth(el, fmtEur(old.cents), to.text);
+    holdWidth(openEl, fmtEur(old.open_cents), to.open_text);
+    let start = null; // Uhr startet mit dem ersten Frame (dessen Zeitstempel kann vor jetzt liegen)
+    const entry = { done, frame: 0 };
+    const step = (t) => {
+      if (start === null) start = t;
+      const p = Math.min(1, Math.max(0, (t - start) / COUNT_MS));
+      const e = 1 - (1 - p) ** 3; // schnell los, sanft ankommen
+      el.textContent = fmtEur(Math.round(old.cents + (to.cents - old.cents) * e));
+      openEl.textContent = fmtEur(Math.round(old.open_cents + (to.open_cents - old.open_cents) * e));
+      if (p < 1) entry.frame = requestAnimationFrame(step);
+      else {
+        done();
+        state.review.counting = state.review.counting.filter((c) => c !== entry);
+      }
+    };
+    entry.done = () => { cancelAnimationFrame(entry.frame); done(); };
+    state.review.counting.push(entry);
+    entry.frame = requestAnimationFrame(step);
+  }
+}
 
 // ------------------------------------------------------------------ Ticket-Vorschau
 
