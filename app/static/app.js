@@ -33,6 +33,8 @@ const state = {
     loading: false,
     busy: false,
     result: null, // Ergebnis des letzten Speicherns/Übernehmens
+    pending: null, // laufender Vorgang: {kind: row-save|row-approve|day|all, id|date}
+    anchor: null, // {sel, top}: bleibt beim Schreiben an derselben Stelle im Fenster
     edits: {}, // Work-Item-ID → {hm, text}, noch nicht gespeichert
   },
 };
@@ -209,19 +211,26 @@ function renderConfigBanner(check) {
   updateLight();
 }
 
-async function loadMonth() {
+// Im Reiter „Prüfen“ hängt nur der Zähler am Reiter am Monat: dort nicht die Liste neu
+// aufbauen (kostet Fokus und Scroll-Position), sondern nur die Zähler aktualisieren.
+function renderMonthState() {
+  if (state.tab === "review") updateBadges();
+  else render();
+}
+
+async function loadMonth({ keepError = false } = {}) {
   state.loading = true;
   state.data = null;
-  render();
+  renderMonthState();
   try {
     state.data = await api("GET", `/api/month?month=${encodeURIComponent(state.month)}`);
-    showError("");
+    if (!keepError) showError("");
   } catch (e) {
     showError(`YouTrack-Daten nicht ladbar: ${e.message}`);
   } finally {
     state.loading = false;
   }
-  render();
+  renderMonthState();
 }
 
 async function loadPlan() {
@@ -632,7 +641,7 @@ function discardEdits() {
   return true;
 }
 
-async function loadReview(keepResult = false) {
+async function loadReview(keepResult = false, keepError = false) {
   const rv = state.review;
   if (!rv.date) rv.date = defaultReviewDate();
   rv.loading = true;
@@ -640,7 +649,7 @@ async function loadReview(keepResult = false) {
   render();
   try {
     rv.data = await api("GET", `/api/review?period=${encodeURIComponent(rv.period)}&date=${encodeURIComponent(rv.date)}`);
-    showError("");
+    if (!keepError) showError("");
   } catch (e) {
     rv.data = null;
     showError(`Prüfen nicht ladbar: ${e.message}`);
@@ -690,7 +699,50 @@ function reviewEntry(item, approve) {
   return e;
 }
 
-async function saveReview(items, approve, question) {
+// Element, das beim Schreiben an seiner Stelle im Fenster bleiben soll: die Zeile bzw. der Tag
+function anchorFor(origin) {
+  let sel = null;
+  if (origin.kind === "row-save" || origin.kind === "row-approve") sel = `tr[data-item="${CSS.escape(origin.id)}"]`;
+  else if (origin.kind === "day") sel = `[data-day-head="${CSS.escape(origin.date)}"]`;
+  const el = sel && $(`#tab-review ${sel}`);
+  return el ? { sel, top: el.getBoundingClientRect().top } : null;
+}
+
+// Nach jedem Neuzeichnen: so scrollen, dass das Anker-Element wieder an derselben Stelle steht,
+// auch wenn darüber die Ergebnismeldung erscheint oder sich die Höhe eines Tages ändert
+function restoreAnchor() {
+  const a = state.review.anchor;
+  const el = a && $(`#tab-review ${a.sel}`);
+  if (!el) return;
+  const delta = el.getBoundingClientRect().top - a.top;
+  if (Math.abs(delta) >= 1) window.scrollBy(0, delta);
+}
+
+// Fokus nach dem Schreiben: auf der bearbeiteten Zeile bzw. auf der nächsten Zeile mit Vorschlag
+function focusAfter(origin) {
+  const panel = $("#tab-review");
+  const row = origin.id ? panel.querySelector(`tr[data-item="${CSS.escape(origin.id)}"]`) : null;
+  let target = null;
+  if (origin.kind === "row-save") {
+    target = row && (row.querySelector("[data-approve]") || row.querySelector("[data-edit-hm]"));
+  } else if (origin.kind === "row-approve" || origin.kind === "day") {
+    target = row && row.querySelector("[data-approve]"); // nicht übernommen: bleibt Vorschlag
+    const ref = row || panel.querySelector(`[data-day-head="${CSS.escape(origin.date || "")}"]`);
+    if (!target && ref) {
+      target = [...panel.querySelectorAll("[data-approve]")]
+        .find((b) => ref.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) || null;
+    }
+    if (!target && row) target = row.querySelector("[data-edit-hm]");
+    // Kein Vorschlag mehr dahinter: im übernommenen Tag bleiben
+    if (!target && ref && !row) {
+      const table = ref.nextElementSibling;
+      target = table && table.querySelector("[data-edit-hm]");
+    }
+  }
+  if (target) target.focus({ preventScroll: true });
+}
+
+async function saveReview(items, approve, question, origin = { kind: "all" }) {
   const rv = state.review;
   let entries;
   try {
@@ -702,8 +754,12 @@ async function saveReview(items, approve, question) {
   if (!approve) entries = entries.filter((e) => e.minutes !== undefined || e.text !== undefined);
   if (!entries.length) return;
   if (question && !window.confirm(question)) return;
+  // Die Liste bleibt stehen; Buttons sind bis nach dem Neuladen gesperrt
   rv.busy = true;
+  rv.pending = origin;
+  rv.anchor = anchorFor(origin);
   render();
+  let error = "";
   try {
     const r = await api("POST", "/api/review/save", { items: entries });
     rv.result = r;
@@ -712,13 +768,22 @@ async function saveReview(items, approve, question) {
     }
     showError("");
   } catch (e) {
-    showError(`Speichern fehlgeschlagen: ${e.message}`);
-  } finally {
-    rv.busy = false;
+    error = `Speichern fehlgeschlagen: ${e.message}`;
+    showError(error);
   }
   // Neuer Stand aus YouTrack; der Monat zählt die offenen Vorschläge für die Navigation
   state.plan = null;
-  await Promise.all([loadReview(true), loadMonth()]);
+  await Promise.all([loadReview(true, !!error), loadMonth({ keepError: !!error })]);
+  rv.busy = false;
+  rv.pending = null;
+  render();
+  focusAfter(origin);
+  restoreAnchor();
+  rv.anchor = null;
+  if (origin.kind === "all") {
+    const notice = $("#tab-review .notice");
+    if (notice) notice.scrollIntoView({ block: "nearest" });
+  }
 }
 
 function proposalsOf(day) {
@@ -729,12 +794,12 @@ function approveDay(date) {
   const day = state.review.data && state.review.data.days.find((d) => d.date === date);
   if (!day) return;
   const items = proposalsOf(day);
-  saveReview(items, true, `${items.length} Vorschlag/Vorschläge vom ${shortDate(date)} übernehmen?`);
+  saveReview(items, true, `${items.length} Vorschlag/Vorschläge vom ${shortDate(date)} übernehmen?`, { kind: "day", date });
 }
 
 function approveAll() {
   const items = reviewItems().filter((i) => i.proposal);
-  saveReview(items, true, `Alle ${items.length} Vorschlag/Vorschläge im angezeigten Zeitraum (${rangeLabel()}) übernehmen?`);
+  saveReview(items, true, `Alle ${items.length} Vorschlag/Vorschläge im angezeigten Zeitraum (${rangeLabel()}) übernehmen?`, { kind: "all" });
 }
 
 function textRows(text) {
@@ -760,13 +825,19 @@ function renderReview(el) {
   const rv = state.review;
   const d = rv.data;
   const proposals = d ? d.totals.proposals : 0;
+  const off = rv.busy ? "disabled" : "";
+  // Der geklickte Button zeigt den laufenden Vorgang
+  const running = (kind, key) => rv.busy && rv.pending && rv.pending.kind === kind
+    && (rv.pending.id === key || rv.pending.date === key || kind === "all");
+  const busyAttr = (kind, key) => (running(kind, key) ? ` aria-busy="true"` : "");
   let html = `<div class="actions">
     <span class="seg" role="group" aria-label="Zeitraum">${Object.entries(PERIODS).map(([k, l]) =>
-    `<button class="btn ${k === rv.period ? "active" : ""}" type="button" data-period="${k}">${l}</button>`).join("")}</span>
-    <button class="btn" type="button" data-review-shift="-1" title="Zurück" aria-label="Zurück">‹</button>
+    `<button class="btn ${k === rv.period ? "active" : ""}" type="button" data-period="${k}" ${off}>${l}</button>`).join("")}</span>
+    <button class="btn" type="button" data-review-shift="-1" title="Zurück" aria-label="Zurück" ${off}>‹</button>
     <span class="range">${rangeLabel()}</span>
-    <button class="btn" type="button" data-review-shift="1" title="Vor" aria-label="Vor">›</button>
-    <button class="btn primary" type="button" data-action="approve-all" ${proposals && !rv.busy && !rv.loading ? "" : "disabled"}>Alle Vorschläge im Zeitraum übernehmen${proposals ? ` (${proposals})` : ""}</button>
+    <button class="btn" type="button" data-review-shift="1" title="Vor" aria-label="Vor" ${off}>›</button>
+    <button class="btn primary" type="button" data-action="approve-all"${busyAttr("all")} ${proposals && !rv.busy && !rv.loading ? "" : "disabled"}>${
+      running("all") ? "Übernehme …" : `Alle Vorschläge im Zeitraum übernehmen${proposals ? ` (${proposals})` : ""}`}</button>
   </div>`;
 
   if (rv.result) {
@@ -777,10 +848,6 @@ function renderReview(el) {
       ${open.length ? `<ul>${open.map((r) => `<li>${esc(r.issue)} · Work Item ${esc(r.id)}: ${esc(r.message)}</li>`).join("")}</ul>` : ""}</div>`;
   }
 
-  if (rv.busy) {
-    el.innerHTML = `${html}<p class="muted">Schreibe nach YouTrack …</p>`;
-    return;
-  }
   if (rv.loading && !d) {
     el.innerHTML = `${html}<p class="muted">Lade aus YouTrack …</p>`;
     return;
@@ -804,10 +871,11 @@ function renderReview(el) {
 
   for (const day of d.days) {
     const n = proposalsOf(day).length;
-    html += `<div class="day-head"><h2>${fmtDate(day.date)}</h2>
+    html += `<div class="day-head" data-day-head="${esc(day.date)}"><h2>${fmtDate(day.date)}</h2>
       <span class="muted">${day.items.length} Work Item(s), ${n} Vorschlag/Vorschläge</span>
       ${day.revenue ? `<span class="revenue">${money(day.revenue)}</span>` : ""}
-      ${n ? `<button class="btn small" type="button" data-approve-day="${esc(day.date)}">Tag übernehmen (${n})</button>` : ""}</div>`;
+      ${n ? `<button class="btn small" type="button" data-approve-day="${esc(day.date)}"${busyAttr("day", day.date)} ${off}>${
+        running("day", day.date) ? "Übernehme …" : `Tag übernehmen (${n})`}</button>` : ""}</div>`;
     html += `<div class="table-wrap"><table><thead><tr>
       <th>Ticket</th><th>Ziel</th><th>Arbeitstyp</th><th class="num">Dauer</th><th>Text</th><th>Status</th><th></th>
       </tr></thead><tbody>`;
@@ -825,8 +893,10 @@ function renderReview(el) {
         <td class="nowrap">${i.proposal ? `<span class="tag info">Vorschlag</span><span class="old muted">von ${esc(i.author || "?")}</span>`
           : `<span class="tag ok">übernommen</span>`}</td>
         <td><div class="row-actions">
-          <button class="btn small" type="button" data-save="${esc(i.id)}" ${dirty ? "" : "disabled"}>Speichern</button>
-          ${i.proposal ? `<button class="btn small primary" type="button" data-approve="${esc(i.id)}">Übernehmen</button>` : ""}
+          <button class="btn small" type="button" data-save="${esc(i.id)}"${busyAttr("row-save", i.id)} ${dirty && !rv.busy ? "" : "disabled"}>${
+            running("row-save", i.id) ? "Speichere …" : "Speichern"}</button>
+          ${i.proposal ? `<button class="btn small primary" type="button" data-approve="${esc(i.id)}"${busyAttr("row-approve", i.id)} ${off}>${
+            running("row-approve", i.id) ? "Übernehme …" : "Übernehmen"}</button>` : ""}
         </div></td></tr>`;
     }
     html += `</tbody></table></div>`;
@@ -842,6 +912,7 @@ function renderReview(el) {
     }
   }
   el.innerHTML = html;
+  restoreAnchor();
 }
 
 // Eingaben nur merken und die Zeile markieren – kein Neuzeichnen, sonst ginge der Fokus verloren
@@ -861,7 +932,7 @@ function onReviewInput(t) {
   tr.classList.toggle("dirty", dirty);
   tr.classList.toggle("proposal", !dirty && item.proposal);
   const btn = tr.querySelector("[data-save]");
-  if (btn) btn.disabled = !dirty;
+  if (btn) btn.disabled = !dirty || state.review.busy;
 }
 
 
@@ -1114,8 +1185,10 @@ document.addEventListener("click", (ev) => {
   if (t.dataset.remove) return removeMapping(t.dataset.remove);
   if (t.dataset.period) return setPeriod(t.dataset.period);
   if (t.dataset.reviewShift) return shiftReview(Number(t.dataset.reviewShift));
-  if (t.dataset.save) { const i = findItem(t.dataset.save); return i && saveReview([i], false); }
-  if (t.dataset.approve) { const i = findItem(t.dataset.approve); return i && saveReview([i], true); }
+  if ((t.dataset.save || t.dataset.approve || t.dataset.approveDay || t.dataset.period || t.dataset.reviewShift
+    || t.dataset.action === "approve-all") && state.review.busy) return;
+  if (t.dataset.save) { const i = findItem(t.dataset.save); return i && saveReview([i], false, null, { kind: "row-save", id: i.id }); }
+  if (t.dataset.approve) { const i = findItem(t.dataset.approve); return i && saveReview([i], true, null, { kind: "row-approve", id: i.id }); }
   if (t.dataset.approveDay) return approveDay(t.dataset.approveDay);
   switch (t.dataset.action) {
     case "preview": state.applyResult = null; return loadPlan();
