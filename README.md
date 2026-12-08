@@ -260,10 +260,15 @@ Oben den Monat wählen. „Neu laden“ liest YouTrack erneut.
   Geldscheine auf (einer je angefangene 25 €, höchstens 15; nicht bei
   „Bewegung reduzieren“) und es klingelt einmal, im Browser erzeugt, ohne
   Tondatei. Der Schalter „Ton“ wird im Browser gespeichert.
-- **Externe Systeme:** Zeitzeilen mit Copy-Button je Feld; Dauer als `1:45` und
-  `1,75h`. Häkchen „übertragen“ setzen, sobald die Zeile im externen System
-  steht. Ändert sich eine markierte Zeile später, wird sie gelb mit alt → neu
-  angezeigt („Neu bestätigen“). Entfallene Zeilen erscheinen oben als Hinweis.
+- **Externe Systeme:** Zeitzeilen mit Copy-Button je Feld, ohne seitliches
+  Scrollen: vorn das Häkchen „übertragen“, dann Datum, Dauer als `1:45` und
+  darunter `1,75h`, zuletzt die externe Kennung (bricht um) mit Ticket-Link und
+  darunter die Beschreibung. Der Link zeigt die Bezeichnung, oder nur die
+  Ticket-ID, wenn die Bezeichnung schon in der Kennung steht. Häkchen setzen,
+  sobald die Zeile im externen System steht. „nur offene“ (Standard) blendet
+  übertragene Zeilen dann aus. Ändert sich eine markierte Zeile später, wird sie
+  gelb mit alt → neu angezeigt („Neu bestätigen“) und gilt wieder als offen.
+  Entfallene Zeilen erscheinen oben als Hinweis.
 - **Nicht zuordenbar:** Work Items mit Grund und Link ins Ticket. Sie fehlen in
   allen Ausgaben, bis sie in YouTrack korrigiert sind.
 - **Dolibarr:** „Vorschau laden“ zeigt neue Aufgaben, Umbenennungen und

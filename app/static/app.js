@@ -26,6 +26,7 @@ const state = {
   check: null,
   filterDay: "",
   filterProject: "",
+  onlyOpen: true, // Externe Systeme: übertragene Zeilen ausblenden („geändert“ gilt als offen)
   review: {
     period: "week",
     date: "", // JJJJ-MM-TT, irgendein Tag im angezeigten Zeitraum
@@ -401,8 +402,10 @@ function renderExternal(el) {
   const projects = [...new Map(rows.map((r) => [r.billing_project, r.billing_project_label])).entries()];
   if (state.filterDay && !days.includes(state.filterDay)) state.filterDay = "";
   if (state.filterProject && !projects.some(([id]) => id === state.filterProject)) state.filterProject = "";
-  const shown = rows.filter((r) => (!state.filterDay || r.date === state.filterDay)
+  const isOpen = (r) => !r.transfer || r.transfer.state === "changed";
+  const filtered = rows.filter((r) => (!state.filterDay || r.date === state.filterDay)
     && (!state.filterProject || r.billing_project === state.filterProject));
+  const shown = state.onlyOpen ? filtered.filter(isOpen) : filtered;
 
   let html = `<div class="filters">
     <label>Tag <select id="filter-day"><option value="">alle</option>
@@ -411,7 +414,8 @@ function renderExternal(el) {
     <label>Abrechnungsprojekt <select id="filter-project"><option value="">alle</option>
       ${projects.map(([id, label]) => `<option value="${esc(id)}" ${id === state.filterProject ? "selected" : ""}>${esc(id)} ${esc(label)}</option>`).join("")}
     </select></label>
-    <span class="muted">${shown.length} Zeile(n), ${d.totals.open} offen</span>
+    <label><input type="checkbox" id="filter-open" ${state.onlyOpen ? "checked" : ""}> nur offene</label>
+    <span class="muted">${shown.length} Zeile(n) angezeigt, ${d.totals.open} offen</span>
   </div>`;
 
   if (d.removed_transfers.length) {
@@ -423,13 +427,15 @@ function renderExternal(el) {
   }
 
   if (!shown.length) {
-    html += `<div class="table-wrap"><p class="empty">Keine Zeilen für externe Systeme.</p></div>`;
+    const none = state.onlyOpen && filtered.length ? "Keine offenen Zeilen – alles übertragen." : "Keine Zeilen für externe Systeme.";
+    html += `<div class="table-wrap"><p class="empty">${none}</p></div>`;
     el.innerHTML = html;
     return;
   }
 
-  html += `<div class="table-wrap"><table><thead><tr>
-    <th>Datum</th><th class="num">Dauer</th><th class="num">Dezimal</th><th>Externe Kennung</th><th>Bezeichnung</th><th>Beschreibung</th><th>übertragen</th>
+  // Haken vorn, damit er immer sichtbar ist; Kennung und Beschreibung brechen um, nichts scrollt seitlich
+  html += `<div class="table-wrap"><table class="ext-table"><thead><tr>
+    <th>übertragen</th><th>Datum</th><th class="num">Dauer</th><th>Kennung und Beschreibung</th>
     </tr></thead><tbody>`;
   for (const r of shown) {
     const tr = r.transfer;
@@ -437,16 +443,20 @@ function renderExternal(el) {
     const cls = changed ? "changed" : tr ? "done" : "";
     const old = (field, fmt = (v) => esc(v)) => (changed && tr.old[field] !== r[field]
       ? `<span class="old">alt: <s>${fmt(tr.old[field] || "–")}</s></span>` : "");
+    // Steht die Bezeichnung schon in der Kennung, reicht die Ticket-ID als Linktext
+    const inKey = r.label && (r.ext_key || "").toLowerCase().includes(r.label.toLowerCase());
     html += `<tr class="${cls}">
-      <td class="nowrap">${fmtDate(r.date)} ${copyBtn(shortDate(r.date), "Datum kopieren")}</td>
-      <td class="num">${esc(r.hm)} ${copyBtn(r.hm, "Dauer h:mm kopieren")}${old("hm")}</td>
-      <td class="num">${esc(r.decimal)} ${copyBtn(r.decimal, "Dauer dezimal kopieren")}${old("decimal")}</td>
-      <td class="mono nowrap">${esc(r.ext_key)} ${copyBtn(r.ext_key, "Kennung kopieren")}${old("ext_key")}</td>
-      <td>${issueLink(r.url, r.target, r.label)}</td>
-      <td class="desc">${esc(r.description)} ${copyBtn(r.description, "Beschreibung kopieren")}${old("description")}</td>
-      <td class="nowrap">
+      <td class="ext-check">
         <input type="checkbox" data-transfer="${esc(r.key)}" ${tr ? "checked" : ""} aria-label="übertragen">
         ${changed ? `<span class="tag warn">geändert</span> <button class="btn small" type="button" data-confirm="${esc(r.key)}">Neu bestätigen</button>` : ""}
+      </td>
+      <td class="ext-date">${fmtDate(r.date)} ${copyBtn(shortDate(r.date), "Datum kopieren")}</td>
+      <td class="num">${esc(r.hm)} ${copyBtn(r.hm, "Dauer h:mm kopieren")}${old("hm")}
+        <span class="ext-dec">${esc(r.decimal)} ${copyBtn(r.decimal, "Dauer dezimal kopieren")}</span>${old("decimal")}</td>
+      <td class="ext-main">
+        <div class="ext-key"><span class="mono">${esc(r.ext_key)}</span> ${copyBtn(r.ext_key, "Kennung kopieren")}
+          <span class="ext-link">${inKey ? issueLink(r.url, r.target) : issueLink(r.url, r.target, r.label)}</span>${old("ext_key")}</div>
+        <div class="ext-desc">${esc(r.description)} ${copyBtn(r.description, "Beschreibung kopieren")}${old("description")}</div>
       </td></tr>`;
   }
   html += `</tbody></table></div>`;
@@ -1480,6 +1490,7 @@ document.addEventListener("change", (ev) => {
   if (t.dataset.rate) return saveRate(t.dataset.rate, t.value);
   if (t.id === "filter-day") { state.filterDay = t.value; return render(); }
   if (t.id === "filter-project") { state.filterProject = t.value; return render(); }
+  if (t.id === "filter-open") { state.onlyOpen = t.checked; return render(); }
   if (t.id === "month" && t.value) return setMonth(t.value);
   if (t.id === "review-sound") return setSound(t.checked);
 });

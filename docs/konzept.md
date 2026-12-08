@@ -182,10 +182,12 @@ Neutrale Anzeige der Zeitzeilen zur Übernahme von Hand in ein beliebiges extern
 
 Ansicht je Monat (und filterbar je Tag/Abrechnungsprojekt):
 
-| Datum | Dauer | Externe Kennung | Bezeichnung | Beschreibung | übertragen |
-|---|---|---|---|---|---|
+| übertragen | Datum | Dauer | Kennung und Beschreibung |
+|---|---|---|---|
 
 - Externe Kennung = Ext-Position bzw. auf Projektebene Ext-Projekt (5.3); Bezeichnung = Titel der Abrechnungsposition bzw. des Abrechnungsprojekts.
+- Die letzte Spalte zeigt oben die externe Kennung (darf umbrechen) mit dem Ticket-Link dahinter, darunter die Beschreibung. Linktext ist die Bezeichnung bzw. nur die Ticket-ID, wenn die Bezeichnung schon in der Kennung enthalten ist. Die Liste scrollt nicht seitlich.
+- Filter „nur offene“ (Standard an): übertragene Zeilen werden ausgeblendet; „geändert“ gilt als offen.
 - Dauer wird in zwei Formaten angezeigt, jeweils mit eigenem Copy-Button: Stunden:Minuten (`1:45`) und Dezimalstunden mit Komma und Einheit (`1,75h`). Durch die Rundung auf 15 Minuten sind die Dezimalwerte immer exakt (Schritte von 0,25h).
 
 - Copy-Button je Zeile/Feld zum Abtippen.

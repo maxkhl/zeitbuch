@@ -345,3 +345,20 @@ input.rate { width: 7em; text-align: right; }
   box-shadow: inset 0 0 0 2px rgba(255, 255, 255, .45), 0 1px 3px rgba(0, 0, 0, .25);
   color: #fff; font: 700 15px/1 system-ui, sans-serif; text-shadow: 0 1px 1px rgba(0, 0, 0, .3);
 }
+
+/* Externe Systeme: Haken vorn, Kennung und Beschreibung in der letzten Spalte, kein seitliches Scrollen */
+.ext-table th { white-space: normal; }
+.ext-table td.ext-check { width: 1%; }
+.ext-table td.ext-date { width: 1%; white-space: nowrap; }
+.ext-table td.ext-check .tag, .ext-table td.ext-check .btn { display: block; margin-top: 4px; }
+.ext-table td.ext-check .tag { width: max-content; }
+.ext-table td.ext-check .btn { white-space: normal; }
+.ext-table .ext-dec { display: block; color: var(--muted); font-size: 13px; }
+.ext-table td.ext-main { width: 100%; overflow-wrap: anywhere; }
+.ext-table .ext-key .mono { overflow-wrap: anywhere; }
+.ext-table .ext-link { margin-left: 6px; }
+.ext-table .ext-desc { margin-top: 3px; }
+@media (max-width: 600px) {
+  .ext-table th, .ext-table td { padding: 6px 5px; }
+  .ext-table td.ext-date { white-space: normal; }
+}
