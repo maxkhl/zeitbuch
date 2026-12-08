@@ -334,3 +334,14 @@ input.rate { width: 7em; text-align: right; }
 /* Umsatz in „Prüfen“: Tabellenziffern, Breite beim Hochzählen fest (min-width per Skript) */
 .amount { display: inline-block; text-align: right; font-variant-numeric: tabular-nums; }
 .open[hidden] { display: none; }
+
+/* Prüfen: Schalter „Ton“ und Geldscheine beim Übernehmen */
+.sound-toggle { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; color: var(--muted); cursor: pointer; }
+#money-layer { position: fixed; inset: 0; overflow: hidden; pointer-events: none; z-index: 50; }
+.bill {
+  position: absolute; display: flex; align-items: center; justify-content: center;
+  width: 46px; height: 24px; border-radius: 3px; opacity: 0;
+  background: linear-gradient(135deg, #7fc8a0, #3f9a6c);
+  box-shadow: inset 0 0 0 2px rgba(255, 255, 255, .45), 0 1px 3px rgba(0, 0, 0, .25);
+  color: #fff; font: 700 15px/1 system-ui, sans-serif; text-shadow: 0 1px 1px rgba(0, 0, 0, .3);
+}

@@ -764,7 +764,10 @@ async function saveReview(items, approve, question, origin = { kind: "all" }) {
   }
   if (!approve) entries = entries.filter((e) => e.minutes !== undefined || e.text !== undefined);
   if (!entries.length) return;
+  // Noch im Klick: Später, nach der Server-Antwort, ließe der Browser keinen Ton mehr zu
+  if (approve) prepareSound();
   if (question && !window.confirm(question)) return;
+  const from = approve ? buttonRect(origin) : null;
   // Die Liste bleibt stehen; Buttons sind bis nach dem Neuladen gesperrt
   finishCounting();
   const shownBefore = revenueSnapshot();
@@ -800,6 +803,7 @@ async function saveReview(items, approve, question, origin = { kind: "all" }) {
     const notice = $("#tab-review .notice");
     if (notice) notice.scrollIntoView({ block: "nearest" });
   }
+  if (approve) celebrate(shownBefore.total, rv.data && rv.data.totals.revenue, origin, from);
 }
 
 function proposalsOf(day) {
@@ -854,6 +858,7 @@ function renderReview(el) {
     <button class="btn" type="button" data-review-shift="1" title="Vor" aria-label="Vor" ${off}>›</button>
     <button class="btn primary" type="button" data-action="approve-all"${busyAttr("all")} ${proposals && !rv.busy && !rv.loading ? "" : "disabled"}>${
       running("all") ? "Übernehme …" : `Alle Vorschläge im Zeitraum übernehmen${proposals ? ` (${proposals})` : ""}`}</button>
+    <label class="sound-toggle"><input type="checkbox" id="review-sound" ${soundOn() ? "checked" : ""}> Ton</label>
   </div>`;
 
   if (rv.result) {
@@ -1032,6 +1037,164 @@ function countUp(from) {
     entry.done = () => { cancelAnimationFrame(entry.frame); done(); };
     state.review.counting.push(entry);
     entry.frame = requestAnimationFrame(step);
+  }
+}
+
+// ------------------------------------------------------------------ Prüfen: Geldscheine und Ka-ching
+
+const SOUND_KEY = "zeitbuch.review.sound";
+let audio = null;
+
+function soundOn() {
+  try {
+    return localStorage.getItem(SOUND_KEY) !== "0";
+  } catch {
+    return true; // Speicher gesperrt: Standard an
+  }
+}
+
+function setSound(on) {
+  try {
+    localStorage.setItem(SOUND_KEY, on ? "1" : "0");
+  } catch {
+    // nicht speicherbar: gilt nur bis zum Neuladen der Seite
+  }
+  if (on) prepareSound();
+}
+
+// Audio-Kontext im Klick anlegen bzw. fortsetzen (Autoplay-Regeln der Browser)
+function prepareSound() {
+  if (!soundOn()) return;
+  const Ctx = window.AudioContext || window.webkitAudioContext;
+  if (!Ctx) return;
+  try {
+    if (!audio) audio = new Ctx();
+    if (audio.state === "suspended") audio.resume();
+  } catch {
+    audio = null;
+  }
+}
+
+// Kassen-Ka-ching, im Browser erzeugt: zwei kurze mechanische Klicks (Rauschen), dann eine Glocke
+function kaching() {
+  if (!audio || !soundOn() || audio.state !== "running") return;
+  const t0 = audio.currentTime + 0.02;
+  const out = audio.createGain();
+  out.gain.value = 0.35;
+  out.connect(audio.destination);
+
+  const noise = audio.createBuffer(1, Math.round(audio.sampleRate * 0.05), audio.sampleRate);
+  const data = noise.getChannelData(0);
+  for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+  for (const [at, freq, vol] of [[0, 2200, 0.9], [0.055, 3200, 0.7]]) {
+    const src = audio.createBufferSource();
+    src.buffer = noise;
+    const band = audio.createBiquadFilter();
+    band.type = "bandpass";
+    band.frequency.value = freq;
+    band.Q.value = 1.2;
+    const g = audio.createGain();
+    g.gain.setValueAtTime(vol, t0 + at);
+    g.gain.exponentialRampToValueAtTime(0.001, t0 + at + 0.045);
+    src.connect(band).connect(g).connect(out);
+    src.start(t0 + at);
+    src.stop(t0 + at + 0.05);
+  }
+
+  // Glocke: unharmonische Teiltöne mit unterschiedlich langem Ausklang, zweiter Anschlag leicht versetzt
+  const bell = t0 + 0.1;
+  for (const [delay, base] of [[0, 2093], [0.07, 2637]]) {
+    for (const [ratio, vol, decay] of [[1, 0.32, 0.9], [2.01, 0.14, 0.5], [2.76, 0.1, 0.35], [4.07, 0.05, 0.2]]) {
+      const osc = audio.createOscillator();
+      osc.type = "sine";
+      osc.frequency.value = base * ratio;
+      const g = audio.createGain();
+      const at = bell + delay;
+      g.gain.setValueAtTime(0.0001, at);
+      g.gain.exponentialRampToValueAtTime(vol, at + 0.004);
+      g.gain.exponentialRampToValueAtTime(0.0001, at + decay);
+      osc.connect(g).connect(out);
+      osc.start(at);
+      osc.stop(at + decay + 0.05);
+    }
+  }
+}
+
+// Position des geklickten Buttons (im Fenster), solange er noch da ist
+function originButton(origin) {
+  const panel = $("#tab-review");
+  if (origin.kind === "row-approve") return panel.querySelector(`[data-approve="${CSS.escape(origin.id)}"]`);
+  if (origin.kind === "day") return panel.querySelector(`[data-approve-day="${CSS.escape(origin.date)}"]`);
+  if (origin.kind === "all") return panel.querySelector("[data-action=approve-all]");
+  return null;
+}
+
+function center(el) {
+  const r = el.getBoundingClientRect();
+  return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+}
+
+function buttonRect(origin) {
+  const b = originButton(origin);
+  return b ? center(b) : null;
+}
+
+// Startpunkt der Scheine: der Button; ist er nach dem Übernehmen weg, die Stelle, an der er stand
+// (Zeile und Tag bleiben beim Neuladen an derselben Stelle im Fenster)
+function originPoint(origin, from) {
+  const panel = $("#tab-review");
+  const b = originButton(origin);
+  if (b && b.offsetParent) return center(b);
+  if (origin.kind === "row-approve") {
+    const row = panel.querySelector(`tr[data-item="${CSS.escape(origin.id)}"]`);
+    if (row && row.lastElementChild) return center(row.lastElementChild);
+  }
+  if (origin.kind === "day" && from) {
+    const head = panel.querySelector(`[data-day-head="${CSS.escape(origin.date)}"]`);
+    if (head) return { x: from.x, y: center(head).y };
+  }
+  return from;
+}
+
+// Nach dem Übernehmen: Steigt der Umsatz im Zeitraum, fliegen Scheine vom Button und es klingelt
+function celebrate(before, after, origin, from) {
+  if (!before || !after || after.cents <= before.cents) return;
+  kaching();
+  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const at = originPoint(origin, from);
+  if (!at) return;
+  const count = Math.min(15, Math.max(1, Math.ceil((after.cents - before.cents) / 2500)));
+  flyBills(at.x, at.y, count);
+}
+
+function flyBills(x, y, count) {
+  let layer = $("#money-layer");
+  if (!layer) {
+    layer = document.createElement("div");
+    layer.id = "money-layer";
+    layer.setAttribute("aria-hidden", "true");
+    document.body.append(layer);
+  }
+  for (let i = 0; i < count; i++) {
+    const bill = document.createElement("span");
+    bill.className = "bill";
+    bill.textContent = "€";
+    bill.style.left = `${x}px`;
+    bill.style.top = `${y}px`;
+    layer.append(bill);
+    const spread = (Math.random() - 0.5) * 2; // −1 … 1
+    const dx = spread * 130 + (Math.random() - 0.5) * 40;
+    const dy = -(160 + Math.random() * 120);
+    const rot0 = (Math.random() - 0.5) * 30;
+    const rot1 = rot0 + spread * 70 + (Math.random() - 0.5) * 40;
+    const anim = bill.animate([
+      { transform: `translate(-50%, -50%) rotate(${rot0}deg) scale(.6)`, opacity: 0 },
+      { transform: `translate(calc(-50% + ${dx * 0.25}px), calc(-50% + ${dy * 0.25}px)) rotate(${rot0 + (rot1 - rot0) * 0.25}deg) scale(1)`, opacity: 1, offset: 0.2 },
+      { transform: `translate(calc(-50% + ${dx * 0.7}px), calc(-50% + ${dy * 0.7}px)) rotate(${rot0 + (rot1 - rot0) * 0.7}deg) scale(.95)`, opacity: 1, offset: 0.6 },
+      { transform: `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px)) rotate(${rot1}deg) scale(.9)`, opacity: 0 },
+    ], { duration: 1000 + Math.random() * 400, delay: Math.random() * 250, easing: "cubic-bezier(.2,.7,.4,1)", fill: "backwards" });
+    anim.onfinish = () => bill.remove();
+    anim.oncancel = () => bill.remove();
   }
 }
 
@@ -1318,6 +1481,7 @@ document.addEventListener("change", (ev) => {
   if (t.id === "filter-day") { state.filterDay = t.value; return render(); }
   if (t.id === "filter-project") { state.filterProject = t.value; return render(); }
   if (t.id === "month" && t.value) return setMonth(t.value);
+  if (t.id === "review-sound") return setSound(t.checked);
 });
 
 document.addEventListener("input", (ev) => {
