@@ -129,6 +129,7 @@ gilt für alle eingerichteten YouTrack-Projekte.
 | `ZEITBUCH_YT_ATTR_BILLABLE` | `Abrechenbar` | Work-Item-Attribut für die Abrechenbarkeit |
 | `ZEITBUCH_YT_ATTR_BILLABLE_NO` | `nein` | Attributwert für „nicht abrechenbar“; leer oder anderer Wert = abrechenbar |
 | `ZEITBUCH_YT_AUTHORS` | leer | Kommagetrennte Logins, deren Work Items geladen werden; leer = alle. Mit `ZEITBUCH_YT_APPROVED_AUTHOR` schränkt es nur ein, wessen Vorschläge geladen werden – der Ziel-User wird immer mitgeladen. |
+| `ZEITBUCH_YT_PREVIEW_FIELDS` | leer | Kommagetrennte Feldnamen, deren Werte die [Ticket-Vorschau](#bedienung) zeigt (z. B. `State,Assignee`); leer = keine Felder. Felder, die ein Ticket nicht hat, entfallen. |
 | `ZEITBUCH_YT_APPROVED_AUTHOR` | leer | Login des Ziel-Users für [Vorschläge übernehmen](#vorschläge-übernehmen), genau wie in YouTrack geschrieben. Work Items aller anderen Autoren sind Vorschläge. Leer = Funktion aus, alle Work Items zählen wie bisher. |
 
 **Konfigurationsprüfung:** Beim Start und im Verbindungstest prüft zeitbuch je
@@ -266,6 +267,16 @@ Oben den Monat wählen. „Neu laden“ liest YouTrack erneut.
   etwas geändert, bricht zeitbuch ab und zeigt die neue Vorschau.
 - **Einstellungen:** Mapping, Stundensatz je YouTrack-Projekt, Verbindungstest
   mit Konfigurationsprüfung, aktive Feldkonfiguration (nur lesend).
+- **Ticket-Vorschau:** Mit der Maus über einem Ticket-Link verweilen (oder ihn
+  per Tastatur fokussieren) zeigt nach kurzer Verzögerung eine Karte mit
+  Ticket-ID und Titel, dem Pfad der übergeordneten Tickets, erledigt/offen, den
+  Feldern aus `ZEITBUCH_YT_PREVIEW_FIELDS` und dem Anfang der Beschreibung als
+  reinem Text (höchstens etwa 300 Zeichen, Markdown wird nicht gerendert).
+  Escape oder Verlassen schließt sie. Gilt für alle Ticket-Links, in der
+  Dolibarr-Vorschau für die Ticket-ID vor der Zielaufgabe. Die Daten liest
+  zeitbuch beim ersten Hovern aus YouTrack und merkt sie sich bis zum Neuladen
+  der Seite. Der Klick auf den Link öffnet das Ticket wie bisher; die Adresse
+  der Links kommt aus `ZEITBUCH_YOUTRACK_LINK_URL`.
 
 ### Umsatzanzeige
 
@@ -411,6 +422,7 @@ Alle Antworten JSON; Fehler als `{"error": "…"}`. Schreibende Requests nur mit
 | POST | `/api/transfer` | `{"row": {…}, "done": true\|false}` – Häkchen setzen/entfernen |
 | GET | `/api/dolibarr/preview?month=JJJJ-MM` | Vorschau, schreibt nichts |
 | POST | `/api/dolibarr/apply` | `{"month", "fingerprint"}` – führt die Vorschau aus (409 bei veralteter Vorschau) |
+| GET | `/api/issues/<TICKET>/preview` | Ticket-Vorschau: Titel, Pfad, erledigt, konfigurierte Felder, gekürzte Beschreibung (404, wenn es das Ticket nicht gibt) |
 | GET | `/api/settings` | Mapping, Stundensätze (Cent), verfügbare Projekte, Feldkonfiguration |
 | POST | `/api/settings/rate` | `{"short_name", "hourly_rate"}` – Stundensatz in Euro als Text (`"85,50"`), leer = kein Satz |
 | POST | `/api/settings/projects` | `{"short_name", "dolibarr_project_id"}` – Mapping anlegen/ändern |

@@ -12,6 +12,7 @@ from .checks import check_approved_author, check_youtrack_config
 from .config import Config
 from .db import Database
 from .month import load_month, month_view, parse_month
+from .preview import ISSUE_ID, issue_preview
 from .review import ReviewError, review_view, save_items
 from .sync import (StalePlan, SyncError, apply_plan, build_plan, check_booking_product,
                    check_booking_user, product_label)
@@ -211,6 +212,16 @@ def create_app(cfg=None, youtrack=None, dolibarr=None, startup_check=False):
         db.mark_transfer(key, day, target, minutes, ext_key,
                          str(row.get("label") or ""), str(row.get("description") or ""))
         return jsonify({"ok": True})
+
+    # ------------------------------------------------------------ Ticket-Vorschau
+    @app.get("/api/issues/<issue_id>/preview")
+    def preview(issue_id):
+        if not ISSUE_ID.fullmatch(issue_id):
+            raise ApiError(400, "Ungültige Ticket-ID")
+        data = issue_preview(youtrack, cfg.yt, issue_id)
+        if data is None:
+            raise ApiError(404, f"Ticket {issue_id} gibt es in YouTrack nicht (mehr)")
+        return jsonify(data)
 
     # ------------------------------------------------------------ Prüfen
     def review_enabled():

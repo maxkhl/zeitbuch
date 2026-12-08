@@ -21,6 +21,8 @@ WORK_ITEM_FIELDS = ("id,date,duration(minutes),type(name),text,author(login),iss
                     "updated,attributes(name,value(name))")
 ISSUE_FIELDS = ("idReadable,summary,project(shortName),parent(issues(idReadable)),"
                 "customFields(name,value(name,text,login))")
+# Ticket-Vorschau: zusätzlich erledigt und Beschreibung
+DETAIL_FIELDS = ISSUE_FIELDS + ",resolved,description"
 PAGE = 500
 ISSUE_BATCH = 40
 
@@ -92,6 +94,13 @@ def parse_issue(raw):
     )
 
 
+def parse_issue_details(raw):
+    """→ {"issue": Issue, "resolved": bool, "description": str} für die Ticket-Vorschau.
+    resolved ist in YouTrack ein Zeitstempel oder null."""
+    return {"issue": parse_issue(raw), "resolved": raw.get("resolved") is not None,
+            "description": raw.get("description") or ""}
+
+
 def parse_project_config(project_fields, time_tracking):
     """→ {"fields": {Name: [Werte] | None}, "time_tracking": bool, "work_types": [...],
     "attributes": {Name: [Werte]}}"""
@@ -144,6 +153,18 @@ class YouTrackBase:
                 issues[i] = Issue(i, "", i.split("-")[0])
             wanted = {i.parent for i in issues.values() if i.parent}
         return items, issues
+
+    def parents(self, issue, limit=20):
+        """Übergeordnete Tickets, oberstes zuerst. Nicht ladbare enden als leeres Ticket."""
+        chain, seen = [], {issue.id}
+        parent = issue.parent
+        while parent and parent not in seen and len(chain) < limit:
+            seen.add(parent)
+            loaded = self.issues([parent])
+            current = loaded[0] if loaded else Issue(parent, "", parent.split("-")[0])
+            chain.append(current)
+            parent = current.parent
+        return list(reversed(chain))
 
 
 class YouTrack(YouTrackBase):
@@ -265,6 +286,16 @@ class YouTrack(YouTrackBase):
             raise
         return {"id": raw.get("id"), "login": raw.get("login")}
 
+    def issue_details(self, issue_id):
+        """Ein Ticket mit erledigt und Beschreibung; None, wenn es nicht (mehr) existiert."""
+        try:
+            raw = self._get(f"/api/issues/{quote(issue_id, safe='')}", {"fields": DETAIL_FIELDS})
+        except BackendError as e:
+            if e.status == 404:
+                return None
+            raise
+        return parse_issue_details(raw)
+
     def _work_item_path(self, issue, wi_id):
         return (f"/api/issues/{quote(issue, safe='')}/timeTracking/workItems/"
                 f"{quote(wi_id, safe='')}")
@@ -365,6 +396,12 @@ class MockYouTrack(YouTrackBase):
     def issues(self, ids):
         wanted = set(ids)
         return [parse_issue(r) for r in self.raw_issues if r["idReadable"] in wanted]
+
+    def issue_details(self, issue_id):
+        for raw in self.raw_issues:
+            if raw["idReadable"] == issue_id:
+                return parse_issue_details(raw)
+        return None
 
     def billing_issues(self, projects, yt):
         result = []

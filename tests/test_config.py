@@ -112,3 +112,12 @@ def test_link_url_im_mock():
 
     assert MockYouTrack(link_url="https://yt.example.net").issue_url("CON-1") == (
         "https://yt.example.net/issue/CON-1")
+
+
+def test_vorschaufelder_aus_env(monkeypatch):
+    monkeypatch.setenv("ZEITBUCH_YT_PREVIEW_FIELDS", " State, Ext-Position ,")
+    yt = FieldConfig.from_env()
+    assert yt.preview_fields == ("State", "Ext-Position")
+    assert ("ZEITBUCH_YT_PREVIEW_FIELDS", "State, Ext-Position") in yt.as_list()
+    monkeypatch.delenv("ZEITBUCH_YT_PREVIEW_FIELDS")
+    assert FieldConfig.from_env().preview_fields == ()  # leer = keine Felder

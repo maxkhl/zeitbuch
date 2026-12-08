@@ -62,6 +62,12 @@ function link(url, text) {
   return url ? `<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(text)}</a>` : esc(text);
 }
 
+// Link auf ein YouTrack-Ticket: zeigt beim Hovern und bei Fokus die Ticket-Vorschau
+function issueLink(url, issue, text = issue) {
+  if (!url) return esc(text);
+  return `<a href="${esc(url)}" target="_blank" rel="noopener noreferrer" data-issue="${esc(issue)}">${esc(text)}</a>`;
+}
+
 function copyBtn(value, title = "Kopieren") {
   if (value === null || value === undefined || value === "") return "";
   return `<button class="copy" type="button" data-copy="${esc(value)}" title="${esc(title)}" aria-label="${esc(title)}">⧉</button>`;
@@ -246,6 +252,7 @@ async function loadSettings() {
 // ------------------------------------------------------------------ Darstellung
 
 function render() {
+  hideCard(); // der Link unter der Karte wird gleich neu gezeichnet
   for (const t of TABS) {
     $(`#tab-${t}`).hidden = t !== state.tab;
     document.querySelector(`.tab[data-tab="${t}"]`).classList.toggle("active", t === state.tab);
@@ -339,7 +346,7 @@ function renderOverview(el) {
       </tr></thead><tbody>`;
     for (const p of d.overview) {
       const nb = p.nonbillable.minutes ? `${esc(p.nonbillable.hm)}` : "";
-      const title = p.billing_project ? `${link(p.url, p.billing_project)} ${esc(p.label)}` : `<em>${esc(p.label)}</em>`;
+      const title = p.billing_project ? `${issueLink(p.url, p.billing_project)} ${esc(p.label)}` : `<em>${esc(p.label)}</em>`;
       html += `<tr class="group"><td>${title} <span class="muted">· ${esc(p.yt_project)}</span></td>
         <td></td><td class="num">${p.minutes ? esc(p.hm) : ""}</td><td class="num">${p.minutes ? esc(p.decimal) : ""}</td>
         <td class="num muted">${nb}</td><td class="num">${money(p.revenue)}</td></tr>`;
@@ -358,7 +365,7 @@ function renderOverview(el) {
       </tr></thead><tbody>`;
     for (const n of d.nonbillable) {
       html += `<tr><td class="nowrap">${fmtDate(n.work_item.date)}</td>
-        <td>${link(n.url, n.work_item.issue)} ${esc(n.issue_summary)}</td>
+        <td>${issueLink(n.url, n.work_item.issue)} ${esc(n.issue_summary)}</td>
         <td>${esc(n.billing_project ? `${n.billing_project} ${n.billing_project_label}` : "–")}</td>
         <td>${esc(n.work_item.type || "–")}</td><td>${esc(n.work_item.text)}</td><td class="num">${esc(n.work_item.hm)}</td></tr>`;
     }
@@ -416,7 +423,7 @@ function renderExternal(el) {
       <td class="num">${esc(r.hm)} ${copyBtn(r.hm, "Dauer h:mm kopieren")}${old("hm")}</td>
       <td class="num">${esc(r.decimal)} ${copyBtn(r.decimal, "Dauer dezimal kopieren")}${old("decimal")}</td>
       <td class="mono nowrap">${esc(r.ext_key)} ${copyBtn(r.ext_key, "Kennung kopieren")}${old("ext_key")}</td>
-      <td>${link(r.url, r.label)}</td>
+      <td>${issueLink(r.url, r.target, r.label)}</td>
       <td class="desc">${esc(r.description)} ${copyBtn(r.description, "Beschreibung kopieren")}${old("description")}</td>
       <td class="nowrap">
         <input type="checkbox" data-transfer="${esc(r.key)}" ${tr ? "checked" : ""} aria-label="übertragen">
@@ -441,7 +448,7 @@ function renderProblems(el) {
   for (const x of p) {
     const wi = x.work_item;
     html += `<tr><td class="nowrap">${fmtDate(wi.date)}</td>
-      <td>${link(x.url, wi.issue)} ${esc(x.issue_summary)}</td>
+      <td>${issueLink(x.url, wi.issue)} ${esc(x.issue_summary)}</td>
       <td>${wi.type ? esc(wi.type) : `<span class="tag bad">leer</span>`}</td>
       <td>${esc(wi.text)}</td><td class="num">${esc(wi.hm)}</td>
       <td>${esc(x.reason)}</td></tr>`;
@@ -514,7 +521,8 @@ function renderDolibarr(el) {
       html += `<tr><td class="nowrap"><span class="tag ${cls}">${esc(label)}</span>${changes}${t.hint ? `<span class="old">${esc(t.hint)}</span>` : ""}${productNote}</td>
         <td class="nowrap">${fmtDate(t.date)}</td>
         <td class="num">${duration(t)}${showOld && t.old.hm !== t.hm ? `<span class="old">Dolibarr: ${esc(t.old.hm)}</span>` : ""}</td>
-        <td>${t.task_id ? link(t.url, t.target_label) : esc(t.target_label)}</td>
+        <td>${issueLink(t.yt_url, t.target)} ${esc(t.target_label.slice(t.target.length).trim())}${
+          t.task_id ? ` · ${link(t.url, "in Dolibarr")}` : ""}</td>
         <td class="desc">${esc(t.note)}${showOld && t.old.note !== t.note ? `<span class="old">Dolibarr: ${esc(t.old.note)}</span>` : ""}</td></tr>`;
     }
     html += `</tbody></table></div>`;
@@ -740,8 +748,8 @@ function targetCell(i) {
     return `<span class="tag bad">nicht zuordenbar</span><span class="old">${esc(i.reason)}</span>`;
   }
   if (i.status === "empty") return `<span class="tag">Dauer 0 – wird nicht gebucht</span>`;
-  const label = t ? (t.kind === "project" ? `${link(t.url, t.id)} <em>Projektebene</em> ${esc(t.label)}`
-    : `${link(t.url, t.id)} ${esc(t.label)}`) : "";
+  const label = t ? (t.kind === "project" ? `${issueLink(t.url, t.id)} <em>Projektebene</em> ${esc(t.label)}`
+    : `${issueLink(t.url, t.id)} ${esc(t.label)}`) : "";
   if (i.status === "nonbillable") {
     return `<span class="tag">nicht abrechenbar</span>${label ? `<span class="old muted">${label}</span>` : ""}`;
   }
@@ -808,7 +816,7 @@ function renderReview(el) {
       const dirty = isDirty(i);
       const cls = dirty ? "dirty" : i.proposal ? "proposal" : "";
       html += `<tr class="${cls}" data-item="${esc(i.id)}">
-        <td>${link(i.url, i.issue)} ${esc(i.issue_summary)}</td>
+        <td>${issueLink(i.url, i.issue)} ${esc(i.issue_summary)}</td>
         <td>${targetCell(i)}</td>
         <td>${i.type ? esc(i.type) : `<span class="tag bad">leer</span>`}</td>
         <td class="num"><input class="dur" type="text" inputmode="numeric" data-edit-hm="${esc(i.id)}"
@@ -827,7 +835,7 @@ function renderReview(el) {
         <div class="table-wrap"><table><thead><tr>
         <th>Ziel</th><th>Externe Kennung</th><th class="num">Dauer</th><th class="num">Dezimal</th><th>Beschreibung</th>
         </tr></thead><tbody>
-        ${day.rows.map((r) => `<tr><td>${link(r.url, r.target)} ${r.target_kind === "project" ? "<em>Projektebene</em> " : ""}${esc(r.label)}</td>
+        ${day.rows.map((r) => `<tr><td>${issueLink(r.url, r.target)} ${r.target_kind === "project" ? "<em>Projektebene</em> " : ""}${esc(r.label)}</td>
           <td class="mono">${esc(r.ext_key || "")}</td><td class="num">${esc(r.hm)}</td><td class="num">${esc(r.decimal)}</td>
           <td class="desc">${esc(r.description)}</td></tr>`).join("")}
         </tbody></table></div></div>`;
@@ -855,6 +863,117 @@ function onReviewInput(t) {
   const btn = tr.querySelector("[data-save]");
   if (btn) btn.disabled = !dirty;
 }
+
+
+// ------------------------------------------------------------------ Ticket-Vorschau
+
+const PREVIEW_DELAY = 300;
+const previews = new Map(); // Ticket-ID → Promise mit {data} oder {error}, bis zum Neuladen der Seite
+const card = { el: null, anchor: null, timer: null };
+
+function previewOf(issue) {
+  if (!previews.has(issue)) {
+    previews.set(issue, api("GET", `/api/issues/${encodeURIComponent(issue)}/preview`)
+      .then((data) => ({ data }))
+      .catch((e) => ({ error: e.status === 404 ? "Ticket gibt es in YouTrack nicht (mehr)."
+        : `Vorschau nicht ladbar: ${e.message}` })));
+  }
+  return previews.get(issue);
+}
+
+function cardEl() {
+  if (!card.el) {
+    card.el = document.createElement("div");
+    card.el.id = "issue-card";
+    card.el.className = "issue-card";
+    card.el.setAttribute("role", "tooltip");
+    card.el.hidden = true;
+    document.body.appendChild(card.el);
+  }
+  return card.el;
+}
+
+function cardHtml(r) {
+  if (!r) return `<p class="muted">Lade …</p>`;
+  if (r.error) return `<p class="muted">${esc(r.error)}</p>`;
+  const d = r.data;
+  let html = `<div class="ic-head"><strong>${esc(d.id)}</strong> ${esc(d.summary)}</div>`;
+  if (d.path.length) {
+    html += `<div class="ic-path">${d.path.map((p) => `${esc(p.id)} ${esc(p.summary)}`).join(" › ")}</div>`;
+  }
+  html += `<div><span class="tag ${d.resolved ? "ok" : "info"}">${d.resolved ? "erledigt" : "offen"}</span></div>`;
+  if (d.fields.length) {
+    html += `<dl class="kv">${d.fields.map((f) => `<dt>${esc(f.name)}</dt><dd>${esc(f.value)}</dd>`).join("")}</dl>`;
+  }
+  if (d.description) html += `<p class="ic-desc">${esc(d.description)}</p>`;
+  return html;
+}
+
+// Positionieren per CSSOM (erlaubt unter der CSP, anders als style-Attribute im Markup)
+function placeCard() {
+  const el = card.el;
+  if (!el || el.hidden || !card.anchor) return;
+  const a = card.anchor.getBoundingClientRect();
+  const c = el.getBoundingClientRect();
+  const left = Math.max(8, Math.min(a.left, window.innerWidth - c.width - 8));
+  let top = a.bottom + 6;
+  if (top + c.height > window.innerHeight - 8 && a.top - c.height - 6 > 8) top = a.top - c.height - 6;
+  el.style.left = `${Math.round(left)}px`;
+  el.style.top = `${Math.round(top)}px`;
+}
+
+function showCard(anchor) {
+  const issue = anchor.dataset.issue;
+  const el = cardEl();
+  card.anchor = anchor;
+  anchor.setAttribute("aria-describedby", "issue-card");
+  el.innerHTML = cardHtml(null);
+  el.hidden = false;
+  placeCard();
+  previewOf(issue).then((r) => {
+    if (card.anchor !== anchor || el.hidden) return;
+    el.innerHTML = cardHtml(r);
+    placeCard();
+  });
+}
+
+function hideCard() {
+  clearTimeout(card.timer);
+  card.timer = null;
+  if (card.anchor) card.anchor.removeAttribute("aria-describedby");
+  card.anchor = null;
+  if (card.el) card.el.hidden = true;
+}
+
+function scheduleCard(anchor) {
+  if (card.anchor === anchor) return;
+  hideCard();
+  card.timer = setTimeout(() => showCard(anchor), PREVIEW_DELAY);
+}
+
+function issueAnchor(target) {
+  return target instanceof Element ? target.closest("a[data-issue]") : null;
+}
+
+document.addEventListener("mouseover", (ev) => {
+  const a = issueAnchor(ev.target);
+  if (a) scheduleCard(a);
+});
+document.addEventListener("mouseout", (ev) => {
+  const a = issueAnchor(ev.target);
+  if (a && !a.contains(ev.relatedTarget)) hideCard();
+});
+document.addEventListener("focusin", (ev) => {
+  const a = issueAnchor(ev.target);
+  if (a) scheduleCard(a);
+});
+document.addEventListener("focusout", (ev) => {
+  if (issueAnchor(ev.target)) hideCard();
+});
+document.addEventListener("keydown", (ev) => {
+  if (ev.key === "Escape" && (card.timer || card.anchor)) hideCard();
+});
+window.addEventListener("scroll", hideCard, true);
 
 // ------------------------------------------------------------------ Aktionen
 

@@ -40,8 +40,10 @@ class FieldConfig:
     authors: tuple = ()
     # Ziel-User für „Vorschläge übernehmen“; leer = Funktion aus. Nie ein Default.
     approved_author: str = ""
+    # Felder der Ticket-Vorschau beim Hovern; leer = keine Felder
+    preview_fields: tuple = ()
 
-    # Attribut → Env-Variable (ohne authors und approved_author, die dürfen leer sein)
+    # Attribut → Env-Variable (ohne authors, approved_author, preview_fields: dürfen leer sein)
     ENV = {
         "field_type": "ZEITBUCH_YT_FIELD_TYPE",
         "type_project": "ZEITBUCH_YT_TYPE_PROJECT",
@@ -62,6 +64,8 @@ class FieldConfig:
         authors = _env("ZEITBUCH_YT_AUTHORS", "")
         values["authors"] = tuple(a.strip() for a in authors.split(",") if a.strip())
         values["approved_author"] = _env("ZEITBUCH_YT_APPROVED_AUTHOR", "")
+        preview = _env("ZEITBUCH_YT_PREVIEW_FIELDS", "")
+        values["preview_fields"] = tuple(f.strip() for f in preview.split(",") if f.strip())
         return cls(**values)
 
     def as_list(self):
@@ -69,6 +73,7 @@ class FieldConfig:
         rows = [(env, getattr(self, attr)) for attr, env in self.ENV.items()]
         rows.append(("ZEITBUCH_YT_AUTHORS", ", ".join(self.authors) or "(alle)"))
         rows.append(("ZEITBUCH_YT_APPROVED_AUTHOR", self.approved_author or "(aus)"))
+        rows.append(("ZEITBUCH_YT_PREVIEW_FIELDS", ", ".join(self.preview_fields) or "(keine)"))
         return rows
 
 
@@ -151,7 +156,8 @@ class Config:
             if missing:
                 raise ValueError("ZEITBUCH_BACKEND=real, aber nicht gesetzt: " + ", ".join(missing))
         for f in fields(FieldConfig):
-            if f.name not in ("authors", "approved_author") and not getattr(self.yt, f.name):
+            if (f.name not in ("authors", "approved_author", "preview_fields")
+                    and not getattr(self.yt, f.name)):
                 raise ValueError(f"{FieldConfig.ENV[f.name]} darf nicht leer sein")
 
     @property

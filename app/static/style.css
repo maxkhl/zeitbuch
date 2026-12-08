@@ -307,3 +307,26 @@ input.dur.invalid { border-color: var(--bad); }
 .revenue { margin: 0 0 10px; }
 .day-head .revenue { margin: 0; font-weight: 600; }
 input.rate { width: 7em; text-align: right; }
+
+/* Ticket-Vorschau */
+.issue-card {
+  position: fixed;
+  z-index: 100;
+  left: 0;
+  top: 0;
+  max-width: 380px;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, .18);
+  padding: 10px 12px;
+  font-size: 13px;
+  pointer-events: none;
+  display: grid;
+  gap: 6px;
+}
+.issue-card[hidden] { display: none; }
+.issue-card p { margin: 0; }
+.issue-card .ic-path { color: var(--muted); }
+.issue-card .ic-desc { color: var(--muted); white-space: normal; overflow-wrap: anywhere; }

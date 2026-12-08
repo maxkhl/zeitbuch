@@ -330,3 +330,26 @@ def test_konfigurationspruefung_ziel_user(mock):
 def test_konfigurationspruefung_ziel_user_schreibweise():
     yt = make_real(lambda url, params: FakeResponse(200, {"id": "1-7", "login": "max"}))
     assert "genau so" in check_approved_author(yt, "Max")[0]
+
+
+# ------------------------------------------------------------ Ticket-Vorschau
+
+def test_real_ticket_details():
+    raw = {"idReadable": "CON-5", "summary": "Titel", "project": {"shortName": "CON"},
+           "parent": {"issues": [{"idReadable": "CON-1"}]}, "customFields": [],
+           "resolved": 1789862400000, "description": "Text"}
+
+    def handler(url, params):
+        if url.endswith("/api/issues/CON-5"):
+            return FakeResponse(200, raw)
+        return FakeResponse(404, {"error": "Not Found"})
+
+    yt = make_real(handler)
+    d = yt.issue_details("CON-5")
+    assert d["resolved"] is True and d["description"] == "Text"
+    assert d["issue"].parent == "CON-1"
+    assert "resolved,description" in yt.session.calls[0][1]["fields"]
+    assert yt.issue_details("CON-6") is None
+    raw.update(resolved=None, description=None)
+    d = yt.issue_details("CON-5")
+    assert d["resolved"] is False and d["description"] == ""

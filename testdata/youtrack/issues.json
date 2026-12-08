@@ -51,7 +51,9 @@
     "$type": "SingleEnumIssueCustomField",
     "value": null
    }
-  ]
+  ],
+  "description": null,
+  "resolved": null
  },
  {
   "idReadable": "CON-2",
@@ -110,7 +112,9 @@
     "$type": "SingleEnumIssueCustomField",
     "value": null
    }
-  ]
+  ],
+  "description": null,
+  "resolved": null
  },
  {
   "idReadable": "CON-3",
@@ -169,7 +173,9 @@
     "$type": "SingleEnumIssueCustomField",
     "value": null
    }
-  ]
+  ],
+  "description": null,
+  "resolved": null
  },
  {
   "idReadable": "CON-7",
@@ -228,7 +234,9 @@
     "$type": "SingleEnumIssueCustomField",
     "value": null
    }
-  ]
+  ],
+  "description": null,
+  "resolved": null
  },
  {
   "idReadable": "CON-8",
@@ -284,7 +292,9 @@
     "$type": "SingleEnumIssueCustomField",
     "value": null
    }
-  ]
+  ],
+  "description": null,
+  "resolved": null
  },
  {
   "idReadable": "CON-4",
@@ -346,7 +356,9 @@
      "$type": "EnumBundleElement"
     }
    }
-  ]
+  ],
+  "description": null,
+  "resolved": null
  },
  {
   "idReadable": "CON-10",
@@ -402,7 +414,9 @@
     "$type": "SingleEnumIssueCustomField",
     "value": null
    }
-  ]
+  ],
+  "description": "Replikationsfilter für Kundenstammdaten anpassen.",
+  "resolved": null
  },
  {
   "idReadable": "CON-11",
@@ -458,7 +472,9 @@
     "$type": "SingleEnumIssueCustomField",
     "value": null
    }
-  ]
+  ],
+  "description": "## Ziel\n\nDie **Adressfelder** aus dem Altsystem werden auf die neuen Felder gemappt. Straße und Hausnummer liegen im Altsystem in einem Feld und müssen getrennt werden; Postfachadressen bekommen ein eigenes Kennzeichen.\n\n- Feldlängen prüfen\n- Sonderzeichen in Ortsnamen testen\n- Abnahme mit dem Fachbereich <b>vor</b> dem Transport\n\nDetails siehe Mapping-Tabelle im Projektordner.",
+  "resolved": 1789862400000
  },
  {
   "idReadable": "CON-12",
@@ -514,7 +530,9 @@
     "$type": "SingleEnumIssueCustomField",
     "value": null
    }
-  ]
+  ],
+  "description": null,
+  "resolved": null
  },
  {
   "idReadable": "CON-20",
@@ -568,7 +586,9 @@
     "$type": "SingleEnumIssueCustomField",
     "value": null
    }
-  ]
+  ],
+  "description": null,
+  "resolved": null
  },
  {
   "idReadable": "CON-21",
@@ -624,7 +644,9 @@
     "$type": "SingleEnumIssueCustomField",
     "value": null
    }
-  ]
+  ],
+  "description": null,
+  "resolved": null
  },
  {
   "idReadable": "CON-30",
@@ -675,7 +697,9 @@
     "$type": "SingleEnumIssueCustomField",
     "value": null
    }
-  ]
+  ],
+  "description": null,
+  "resolved": null
  },
  {
   "idReadable": "CON-31",
@@ -729,7 +753,9 @@
     "$type": "SingleEnumIssueCustomField",
     "value": null
    }
-  ]
+  ],
+  "description": null,
+  "resolved": null
  },
  {
   "idReadable": "CON-32",
@@ -788,7 +814,9 @@
     "$type": "SingleEnumIssueCustomField",
     "value": null
    }
-  ]
+  ],
+  "description": null,
+  "resolved": null
  },
  {
   "idReadable": "CON-33",
@@ -847,7 +875,9 @@
     "$type": "SingleEnumIssueCustomField",
     "value": null
    }
-  ]
+  ],
+  "description": null,
+  "resolved": null
  },
  {
   "idReadable": "XSYS-1",
@@ -896,7 +926,9 @@
     "$type": "SimpleIssueCustomField",
     "value": null
    }
-  ]
+  ],
+  "description": null,
+  "resolved": null
  },
  {
   "idReadable": "XSYS-2",
@@ -947,6 +979,8 @@
     "$type": "SimpleIssueCustomField",
     "value": null
    }
-  ]
+  ],
+  "description": null,
+  "resolved": null
  }
 ]
