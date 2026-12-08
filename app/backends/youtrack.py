@@ -147,10 +147,11 @@ class YouTrackBase:
 
 
 class YouTrack(YouTrackBase):
-    def __init__(self, url, token, timeout=20):
+    def __init__(self, url, token, timeout=20, link_url=""):
         import requests
 
-        self.url = url
+        self.url = url  # nur für API-Zugriffe
+        self.link_url = link_url or url  # für Ticket-Links in der Oberfläche
         self.timeout = timeout
         self.session = requests.Session()
         self.session.headers.update({
@@ -159,7 +160,7 @@ class YouTrack(YouTrackBase):
         })
 
     def issue_url(self, issue_id):
-        return f"{self.url}/issue/{issue_id}"
+        return f"{self.link_url}/issue/{issue_id}"
 
     def _get(self, path, params=None):
         import requests
@@ -322,7 +323,7 @@ class MockYouTrack(YouTrackBase):
 
     mode = "mock"
 
-    def __init__(self, directory=TESTDATA, shift_month=True):
+    def __init__(self, directory=TESTDATA, shift_month=True, link_url=""):
         def load(name):
             return json.loads((Path(directory) / name).read_text(encoding="utf-8"))
 
@@ -331,9 +332,10 @@ class MockYouTrack(YouTrackBase):
         self.raw_projects = load("projects.json")
         self.shift_month = shift_month
         self.deny_update = set()
+        self.link_url = link_url or "https://youtrack.example.org"
 
     def issue_url(self, issue_id):
-        return f"https://youtrack.example.org/issue/{issue_id}"
+        return f"{self.link_url}/issue/{issue_id}"
 
     def ping(self):
         return "mock"

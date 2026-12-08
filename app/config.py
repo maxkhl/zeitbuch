@@ -79,6 +79,7 @@ ENV_ATTRS = {
     "backend": "ZEITBUCH_BACKEND",
     "youtrack_url": "ZEITBUCH_YOUTRACK_URL",
     "youtrack_token": "ZEITBUCH_YOUTRACK_TOKEN",
+    "youtrack_link_url": "ZEITBUCH_YOUTRACK_LINK_URL",
     "dolibarr_url": "ZEITBUCH_DOLIBARR_URL",
     "dolibarr_key": "ZEITBUCH_DOLIBARR_KEY",
     "dolibarr_user_id": "ZEITBUCH_DOLIBARR_USER_ID",
@@ -96,6 +97,8 @@ class Config:
     backend: str = "auto"
     youtrack_url: str = ""
     youtrack_token: str = ""
+    # Basisadresse für Ticket-Links in der Oberfläche; leer = youtrack_url
+    youtrack_link_url: str = ""
     dolibarr_url: str = ""
     dolibarr_key: str = ""
     # Dolibarr-Benutzer, auf den gebucht wird; 0 = API-Benutzer
@@ -114,6 +117,7 @@ class Config:
             backend=_env("ZEITBUCH_BACKEND", "auto").lower(),
             youtrack_url=_env("ZEITBUCH_YOUTRACK_URL", "").rstrip("/"),
             youtrack_token=_env("ZEITBUCH_YOUTRACK_TOKEN", ""),
+            youtrack_link_url=_env("ZEITBUCH_YOUTRACK_LINK_URL", "").rstrip("/"),
             dolibarr_url=_env("ZEITBUCH_DOLIBARR_URL", "").rstrip("/"),
             dolibarr_key=_env("ZEITBUCH_DOLIBARR_KEY", ""),
             dolibarr_user_id=_env_int("ZEITBUCH_DOLIBARR_USER_ID", 0),
@@ -136,6 +140,7 @@ class Config:
         if not 1 <= self.http_timeout <= 300:
             raise ValueError("ZEITBUCH_HTTP_TIMEOUT muss zwischen 1 und 300 Sekunden liegen")
         for name, url in (("ZEITBUCH_YOUTRACK_URL", self.youtrack_url),
+                          ("ZEITBUCH_YOUTRACK_LINK_URL", self.youtrack_link_url),
                           ("ZEITBUCH_DOLIBARR_URL", self.dolibarr_url)):
             if url and not re.fullmatch(r"https?://[^\s\"'<>]+", url):
                 raise ValueError(f"{name} muss mit http:// oder https:// beginnen")

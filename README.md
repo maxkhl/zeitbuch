@@ -99,6 +99,7 @@ in der Datenbank gespeichert.
 | `ZEITBUCH_HTTP_TIMEOUT` | `20` | Zeitlimit für API-Aufrufe in Sekunden |
 | `ZEITBUCH_LOG_LEVEL` | `INFO` | Log-Level |
 | `ZEITBUCH_YOUTRACK_URL` | – | Basis-URL von YouTrack ohne `/api` |
+| `ZEITBUCH_YOUTRACK_LINK_URL` | leer | Basisadresse für alle Ticket-Links in der Oberfläche, z. B. die von außen erreichbare Adresse, wenn `ZEITBUCH_YOUTRACK_URL` intern ist. Leer = `ZEITBUCH_YOUTRACK_URL`. Lesen und Schreiben laufen immer über `ZEITBUCH_YOUTRACK_URL`. |
 | `ZEITBUCH_YOUTRACK_TOKEN` | – | Permanent Token eines eigenen Benutzers: Leserechte, für **Prüfen** zusätzlich Work Items ändern ([Rechte](#einrichtung-in-youtrack)) |
 | `ZEITBUCH_DOLIBARR_URL` | – | Basis-URL von Dolibarr ohne `/api` |
 | `ZEITBUCH_DOLIBARR_KEY` | – | API-Key eines eigenen Benutzers (Rechte siehe unten) |

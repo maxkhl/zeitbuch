@@ -87,3 +87,28 @@ def test_ziel_user_aus_env(monkeypatch):
     cfg = Config.from_env()  # leer ist erlaubt: Funktion aus
     assert cfg.yt.approved_author == ""
     assert ("ZEITBUCH_YT_APPROVED_AUTHOR", "(aus)") in cfg.yt.as_list()
+
+
+def test_link_url_fuer_tickets(monkeypatch):
+    from app.backends import create_youtrack
+
+    monkeypatch.setenv("ZEITBUCH_YOUTRACK_URL", "http://yt.intern.example:8080/")
+    monkeypatch.setenv("ZEITBUCH_YOUTRACK_TOKEN", "t")
+    cfg = Config.from_env()
+    assert cfg.youtrack_link_url == ""
+    # Leer = Links wie bisher über die API-Adresse
+    assert create_youtrack(cfg).issue_url("CON-1") == "http://yt.intern.example:8080/issue/CON-1"
+    monkeypatch.setenv("ZEITBUCH_YOUTRACK_LINK_URL", "https://yt.example.org/")
+    cfg = Config.from_env()
+    yt = create_youtrack(cfg)
+    assert yt.issue_url("CON-1") == "https://yt.example.org/issue/CON-1"
+    assert yt.url == "http://yt.intern.example:8080"  # API unverändert
+    with pytest.raises(ValueError, match="ZEITBUCH_YOUTRACK_LINK_URL"):
+        Config(youtrack_link_url="javascript:alert(1)").validate()
+
+
+def test_link_url_im_mock():
+    from app.backends.youtrack import MockYouTrack
+
+    assert MockYouTrack(link_url="https://yt.example.net").issue_url("CON-1") == (
+        "https://yt.example.net/issue/CON-1")

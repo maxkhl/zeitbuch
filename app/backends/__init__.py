@@ -39,11 +39,11 @@ def create_youtrack(cfg):
     from .youtrack import MockYouTrack, YouTrack
 
     if cfg.youtrack_real:
-        return YouTrack(cfg.youtrack_url, cfg.youtrack_token, cfg.http_timeout)
+        return YouTrack(cfg.youtrack_url, cfg.youtrack_token, cfg.http_timeout,
+                        cfg.youtrack_link_url)
     log.warning("MOCK-MODUS: YouTrack wird simuliert (ZEITBUCH_YOUTRACK_URL/-TOKEN fehlen "
                 "oder ZEITBUCH_BACKEND=mock)")
-    return MockYouTrack()
-
+    return MockYouTrack(link_url=cfg.youtrack_link_url)
 
 
 def create_dolibarr(cfg):

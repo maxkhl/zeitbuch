@@ -335,7 +335,7 @@ Vorlage für Aufbau, Container und CI ist **vmdash** (github.com/maxkhl/vmdash) 
 
 - Basis `debian:trixie-slim`, unprivilegierter Benutzer, `EXPOSE 8000`, `VOLUME /data`, `HEALTHCHECK` auf `/healthz`.
 - Build-Arg `VERSION` (Short-SHA) → Env-Variable, in der UI sichtbar.
-- Konfiguration nur über Env-Variablen mit App-Präfix, z. B. `ZEITBUCH_PORT`, `ZEITBUCH_DB`, `ZEITBUCH_YOUTRACK_URL`, `ZEITBUCH_YOUTRACK_TOKEN`, `ZEITBUCH_DOLIBARR_URL`, `ZEITBUCH_DOLIBARR_KEY`, `ZEITBUCH_DOLIBARR_USER_ID`, `ZEITBUCH_DOLIBARR_PRODUCT_ID`, dazu die Feldkonfiguration aus 8.1. Alle Variablen mit Default und Bedeutung in README und `.env.example`.
+- Konfiguration nur über Env-Variablen mit App-Präfix, z. B. `ZEITBUCH_PORT`, `ZEITBUCH_DB`, `ZEITBUCH_YOUTRACK_URL`, `ZEITBUCH_YOUTRACK_LINK_URL` (Basisadresse für Ticket-Links, leer = API-Adresse), `ZEITBUCH_YOUTRACK_TOKEN`, `ZEITBUCH_DOLIBARR_URL`, `ZEITBUCH_DOLIBARR_KEY`, `ZEITBUCH_DOLIBARR_USER_ID`, `ZEITBUCH_DOLIBARR_PRODUCT_ID`, dazu die Feldkonfiguration aus 8.1. Alle Variablen mit Default und Bedeutung in README und `.env.example`.
 
 ### 12.4 GitHub Actions
 
