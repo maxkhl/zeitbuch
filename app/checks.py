@@ -56,3 +56,25 @@ def check_youtrack_config(youtrack, projects, yt):
                 messages.append(f"Wert „{yt.attr_billable_no}“ fehlt im Work-Item-Attribut "
                                 f"„{yt.attr_billable}“ in Projekt {project}")
     return messages
+
+
+def check_approved_author(youtrack, login):
+    """Prüft ZEITBUCH_YT_APPROVED_AUTHOR gegen YouTrack. Leer = Funktion aus, nichts zu prüfen.
+
+    Der Login muss exakt so geschrieben sein wie in YouTrack: Vorschläge werden über
+    einen genauen Vergleich mit dem author erkannt.
+    """
+    if not login:
+        return []
+    var = "ZEITBUCH_YT_APPROVED_AUTHOR"
+    try:
+        user = youtrack.user(login)
+    except BackendError as e:
+        return [f"{var} „{login}“ nicht prüfbar – {e}"]
+    if user is None:
+        return [f"{var}: YouTrack-Benutzer „{login}“ gibt es nicht – Vorschläge lassen sich "
+                f"nicht übernehmen"]
+    if user.get("login") != login:
+        return [f"{var}: Der Login heißt in YouTrack „{user.get('login')}“ – genau so "
+                f"eintragen, sonst gelten auch übernommene Work Items als Vorschläge"]
+    return []

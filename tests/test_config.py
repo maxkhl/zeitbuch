@@ -16,6 +16,7 @@ def test_defaults_aus_konzept(monkeypatch):
     assert cfg.yt.attr_billable_no == "nein"
     assert not hasattr(cfg.yt, "work_nonbillable")
     assert cfg.yt.authors == ()
+    assert cfg.yt.approved_author == ""  # kein Login als Default
     # Ohne URLs läuft auto im Mock
     assert not cfg.youtrack_real and not cfg.dolibarr_real
 
@@ -23,11 +24,11 @@ def test_defaults_aus_konzept(monkeypatch):
 def test_feldkonfiguration_aus_env(monkeypatch):
     monkeypatch.setenv("ZEITBUCH_YT_FIELD_TYPE", "Typ")
     monkeypatch.setenv("ZEITBUCH_YT_VALUE_YES", "Yes")
-    monkeypatch.setenv("ZEITBUCH_YT_AUTHORS", " max , claude,")
+    monkeypatch.setenv("ZEITBUCH_YT_AUTHORS", " max , assistent,")
     yt = FieldConfig.from_env()
     assert yt.field_type == "Typ"
     assert yt.value_yes == "Yes"
-    assert yt.authors == ("max", "claude")
+    assert yt.authors == ("max", "assistent")
 
 
 def test_auto_waehlt_je_system(monkeypatch):
@@ -75,3 +76,14 @@ def test_ganze_zahl(monkeypatch):
     monkeypatch.setenv("ZEITBUCH_PORT", "abc")
     with pytest.raises(ValueError, match="ganze Zahl"):
         Config.from_env()
+
+
+def test_ziel_user_aus_env(monkeypatch):
+    monkeypatch.setenv("ZEITBUCH_YT_APPROVED_AUTHOR", " max ")
+    cfg = Config.from_env()
+    assert cfg.yt.approved_author == "max"
+    assert ("ZEITBUCH_YT_APPROVED_AUTHOR", "max") in cfg.yt.as_list()
+    monkeypatch.setenv("ZEITBUCH_YT_APPROVED_AUTHOR", "")
+    cfg = Config.from_env()  # leer ist erlaubt: Funktion aus
+    assert cfg.yt.approved_author == ""
+    assert ("ZEITBUCH_YT_APPROVED_AUTHOR", "(aus)") in cfg.yt.as_list()

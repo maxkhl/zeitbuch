@@ -2,7 +2,7 @@
 
 Stand: 20.10.2026 · Status: umgesetzt · Name der App/des Repos: `zeitbuch`
 
-Änderungen nach der ersten Umsetzung (20.10.2026): Bebuchbar an Projekt und Position, verschachtelte Positionen, Ziel ist immer der nächste Abrechnungsknoten, Abstimmung optional (3.1, 3.3, 5.1–5.3, 7.1); Dolibarr-Benutzer für Zeitbuchungen (7.2, 8, 12.3); Abrechenbarkeit als Work-Item-Attribut statt Arbeitstyp (3.4, 3.5, 5.1, 8.1, 9); Dolibarr-Produkt für alle Zeitbuchungen (7.2, 8, 12.3); Arbeitstypen dynamisch, nur Besprechung hat eine Sonderregel (3.4, 5.1, 5.2, 8.1).
+Änderungen nach der ersten Umsetzung (20.10.2026): Bebuchbar an Projekt und Position, verschachtelte Positionen, Ziel ist immer der nächste Abrechnungsknoten, Abstimmung optional (3.1, 3.3, 5.1–5.3, 7.1); Dolibarr-Benutzer für Zeitbuchungen (7.2, 8, 12.3); Abrechenbarkeit als Work-Item-Attribut statt Arbeitstyp (3.4, 3.5, 5.1, 8.1, 9); Dolibarr-Produkt für alle Zeitbuchungen (7.2, 8, 12.3); Arbeitstypen dynamisch, nur Besprechung hat eine Sonderregel (3.4, 5.1, 5.2, 8.1). Nachtrag 08.12.2026: Vorschläge übernehmen – Work Items anderer Autoren zählen erst nach dem Übernehmen; dafür schreibt zeitbuch author, Dauer und Text bestehender Work Items nach YouTrack (4, 5.6, 8, 8.1, 9, 10, 11).
 
 > Dieses Dokument liegt in einem **öffentlichen** Repository. Alle Beispiele (Kunden, Projektnummern, Positionen) sind fiktiv. Echte Kunden- und Projektdaten gehören nicht ins Repo – weder in Doku noch in Testdaten.
 
@@ -106,6 +106,7 @@ Abrechenbarkeit ist damit unabhängig vom Arbeitstyp: Auch eine Besprechung kann
 - **Allgemeine Besprechung** (Jour Fix) direkt am Abrechnungsprojekt loggen. Hat das Projekt eine Abstimmungsposition, landet sie dort; sonst muss das Projekt bebuchbar sein.
 - Kommentar des Work Items = Beschreibungstext der Zeitzeile. Leer ist erlaubt (Fallback siehe 5.3).
 - Nicht abrechenbare Zeit mit dem Attribut **Abrechenbar = nein** loggen; der Arbeitstyp bleibt der übliche.
+- Legt ein Assistent die Work Items unter einem eigenen YouTrack-Benutzer an, sind sie Vorschläge (5.6) und werden in zeitbuch geprüft und übernommen.
 
 ## 5. Zuordnungs- und Berechnungsregeln
 
@@ -157,6 +158,14 @@ Ein Abrechnungsprojekt ohne Abstimmungsposition ist **kein** Fehler: Besprechung
 ### 5.5 Konsistenz Dolibarr ↔ externes System
 
 Eine gerundete Zeile (Datum × Ziel) wird **1:1** zu einer Dolibarr-Zeitbuchung auf der Aufgabe, die dieses Ziel spiegelt (Abschnitt 7). Damit ist die Rechnungssumme identisch mit dem, was ins externe System übertragen wird.
+
+### 5.6 Vorschläge (optional)
+
+- Ist `ZEITBUCH_YT_APPROVED_AUTHOR` gesetzt (Ziel-User), ist jedes Work Item, dessen author nicht der Ziel-User ist, ein **Vorschlag** – egal von welchem Benutzer. Leer = Funktion aus, alle Work Items zählen wie bisher.
+- Vorschläge fließen **nicht** in Zeitzeilen (5.3), übertragen-Zustand (6), Dolibarr-Vorschau und -Übertragung (7). Sie erscheinen auch nicht unter „Nicht zuordenbar“ der Monatssicht, sondern nur in der Sicht „Prüfen“ (9).
+- **Übernehmen** = author des Work Items in YouTrack auf den Ziel-User setzen. creator bleibt unverändert. Es werden keine YouTrack-Benutzer angelegt.
+- `ZEITBUCH_YT_AUTHORS` schränkt nur ein, wessen Vorschläge geladen werden; der Ziel-User wird immer mitgeladen.
+- Nicht zuordenbare Vorschläge lassen sich übernehmen; sie erscheinen danach unter „Nicht zuordenbar“ wie jedes andere Work Item.
 
 ## 6. Anzeige für externe Systeme
 
@@ -219,7 +228,7 @@ Dolibarr-Projekt (Auftraggeber)            ← Mapping in der App
 
 | System | Zugriff | Zweck |
 |---|---|---|
-| YouTrack REST-API | Permanent Token eines eigenen Benutzers mit **nur Leserechten** | Work Items je Zeitraum lesen (`/api/workItems` mit Datumsfilter – verifiziert), Tickets inkl. Parent-Kette, Type und Custom Fields, Projektfelder und Arbeitstypen für die Konfigurationsprüfung (8.1) |
+| YouTrack REST-API | Permanent Token eines eigenen Benutzers. Leserechte; für Vorschläge (5.6) zusätzlich „Update Work Item“ und „Update Not Own Work Item“ | Work Items je Zeitraum lesen (`/api/workItems` mit Datumsfilter – verifiziert), Tickets inkl. Parent-Kette, Type und Custom Fields, Projektfelder und Arbeitstypen für die Konfigurationsprüfung (8.1). Schreiben **nur** beim Prüfen: author, Dauer und Text bestehender Work Items ändern (verifiziert). Nie Work Items anlegen oder löschen, nie Tickets ändern. |
 | Dolibarr REST-API | API-Key eines eigenen Benutzers, Rechte auf Projekte/Aufgaben/Zeiten, zusätzlich „Benutzer lesen“ und „Produkte lesen“ für die Prüfung von `ZEITBUCH_DOLIBARR_USER_ID` und `ZEITBUCH_DOLIBARR_PRODUCT_ID` | Aufgaben anlegen/umbenennen, Zeitbuchungen anlegen/ändern/lesen |
 | Externe Systeme | keiner | – |
 
@@ -242,9 +251,10 @@ Feldnamen, Werte und Arbeitstypen sind **nicht im Code fest verdrahtet**, sonder
 | `ZEITBUCH_YT_WORK_MEETING` | `Besprechung` | Arbeitstyp Besprechung – der einzige Typ mit Sonderregel; alle anderen werden normal gebucht |
 | `ZEITBUCH_YT_ATTR_BILLABLE` | `Abrechenbar` | Work-Item-Attribut für die Abrechenbarkeit |
 | `ZEITBUCH_YT_ATTR_BILLABLE_NO` | `nein` | Attributwert für „nicht abrechenbar“ |
-| `ZEITBUCH_YT_AUTHORS` | leer | Kommagetrennte Logins, deren Work Items zählen; leer = alle |
+| `ZEITBUCH_YT_AUTHORS` | leer | Kommagetrennte Logins, deren Work Items geladen werden; leer = alle. Mit Ziel-User: schränkt nur die Vorschläge ein (5.6) |
+| `ZEITBUCH_YT_APPROVED_AUTHOR` | leer | Login des Ziel-Users für Vorschläge (5.6); leer = Funktion aus. Kein Default. |
 
-**Konfigurationsprüfung** beim Start und im Verbindungstest: Für jedes gemappte YouTrack-Projekt prüft die App, ob alle Felder und Werte, der Arbeitstyp Besprechung sowie das Work-Item-Attribut mit seinem Wert existieren, und meldet Lücken konkret (z. B. „Feld ‚Bebuchbar‘ fehlt in Projekt XSYS“). Ein Tippfehler darf nicht stillschweigend dazu führen, dass alles unter „Nicht zuordenbar“ landet. Die App startet trotzdem und zeigt die Meldungen prominent an.
+**Konfigurationsprüfung** beim Start und im Verbindungstest: Für jedes gemappte YouTrack-Projekt prüft die App, ob alle Felder und Werte, der Arbeitstyp Besprechung sowie das Work-Item-Attribut mit seinem Wert existieren, dazu ob es den Login aus `ZEITBUCH_YT_APPROVED_AUTHOR` in YouTrack gibt (unbekannt = Fehler), und meldet Lücken konkret (z. B. „Feld ‚Bebuchbar‘ fehlt in Projekt XSYS“). Ein Tippfehler darf nicht stillschweigend dazu führen, dass alles unter „Nicht zuordenbar“ landet. Die App startet trotzdem und zeigt die Meldungen prominent an.
 
 ## 9. UI (Umfang MVP)
 
@@ -253,8 +263,10 @@ Feldnamen, Werte und Arbeitstypen sind **nicht im Code fest verdrahtet**, sonder
 3. **Nicht zuordenbar:** Liste mit Grund und Direktlink ins YouTrack-Ticket.
 4. **Dolibarr:** Vorschau (neu anzulegende Aufgaben, Umbenennungen, Zeitbuchungen), Übertragen, Anzeige fakturierter/gesperrter Einträge, Strukturwarnungen.
 5. **Einstellungen:** Mapping YouTrack-Projekt → Dolibarr-Projekt, Verbindungstest beider APIs inkl. Konfigurationsprüfung (8.1), Anzeige der aktiven Feldkonfiguration (nur lesend).
+6. **Prüfen** (nur mit Ziel-User, 5.6): Zeitraum Tag/Woche/Monat mit Vor/Zurück, gruppiert nach Tag. Je Work Item Ticket (Link), aufgelöstes Ziel, Arbeitstyp, Dauer, Text, Status (Vorschlag/übernommen); nicht zuordenbare gekennzeichnet. Dauer und Text editierbar (Vorschläge und übernommene), gespeichert direkt in YouTrack ohne lokale Kopie. Übernehmen je Zeile, je Tag und für den angezeigten Zeitraum; ungespeicherte Änderungen einer Zeile gehen mit. Je Tag die gerundeten Zeitzeilen je Ziel nach Übernahme aller Vorschläge des Tages. Zähler offener Vorschläge in der Navigation.
+   Schreiben: direkt vor jedem Update das Work Item neu lesen; weicht es vom angezeigten Stand ab, nichts schreiben. Mehrere Work Items einzeln behandeln und am Ende melden, was übernommen und was übersprungen wurde. 403 = Meldung mit dem fehlenden Recht.
 
-UI, Doku und Fehlermeldungen auf Deutsch. Kein Schreibzugriff auf YouTrack im MVP.
+UI, Doku und Fehlermeldungen auf Deutsch. Schreibzugriff auf YouTrack nur für „Prüfen“ (8).
 
 ## 10. Einmalige Einrichtung in YouTrack (manuell, nicht Teil der App)
 
@@ -263,7 +275,7 @@ UI, Doku und Fehlermeldungen auf Deutsch. Kein Schreibzugriff auf YouTrack im MV
 3. Felder Ext-Projekt, Bebuchbar, Ext-Position, Abstimmung anlegen, bedingt auf Type (Bebuchbar bei beiden Type-Werten sichtbar).
 4. Je Kundenprojekt ein Abrechnungsprojekt mit seinen Positionen (ggf. verschachtelt) als Subtasks anlegen. Bebuchbar an jedem Knoten setzen, auf den gebucht wird – leer gilt als nein. Optional genau eine Position mit Abstimmung = ja.
 5. Bestehende Arbeitstickets unter die passenden Positionen hängen.
-6. Falls ein Assistenz-Benutzer (z. B. „Claude“) Work Items für dich anlegt (siehe 11, Erfassung per Assistent): diesem Benutzer im Projekt das Recht zum Anlegen von Work Items geben und ihn ggf. in `ZEITBUCH_YT_AUTHORS` aufnehmen.
+6. Falls ein Assistenz-Benutzer (z. B. `assistent`) Work Items für dich anlegt (siehe 11, Erfassung per Assistent): diesem Benutzer im Projekt das Recht zum Anlegen von Work Items geben. Für Vorschläge (5.6) dem Token-Benutzer von zeitbuch zusätzlich „Update Work Item“ und „Update Not Own Work Item“ geben und `ZEITBUCH_YT_APPROVED_AUTHOR` setzen; ohne Vorschläge den Assistenz-Benutzer ggf. in `ZEITBUCH_YT_AUTHORS` aufnehmen.
 
 ## 11. Entscheidungen
 
@@ -278,7 +290,8 @@ UI, Doku und Fehlermeldungen auf Deutsch. Kein Schreibzugriff auf YouTrack im MV
 | Dolibarr-Produkt | Eine Konstante `ZEITBUCH_DOLIBARR_PRODUCT_ID` für alle Buchungen. |
 | Positionen bei Direktkunden | Möglich, aber optional. Ohne Ext-Projekt keine Anzeige für externe Systeme, nur Dolibarr-Buchungen. |
 | Übergang | Fließend, kein Stichtag. Ab sofort Zeiten in YouTrack statt direkt in Dolibarr erfassen. Bisherige Aufgaben und Zeiten in Dolibarr bleiben unangetastet; die App legt ihre Struktur daneben an. **Nichts wird gelöscht.** Hinweis: Dieselbe Zeit nicht zusätzlich von Hand in Dolibarr buchen – die App sieht manuelle Einträge nicht. |
-| Erfassung per Assistent | Gewünscht: Ein Assistent (Claude über die YouTrack-Anbindung) legt Work Items aus Stichpunkten an. Das passiert **außerhalb von zeitbuch** direkt in YouTrack; zeitbuch selbst schreibt weiterhin nicht nach YouTrack und behandelt diese Work Items wie alle anderen. |
+| Erfassung per Assistent | Ein Assistent legt Work Items aus Stichpunkten unter einem eigenen YouTrack-Benutzer an – **außerhalb von zeitbuch** direkt in YouTrack. Mit Ziel-User sind sie Vorschläge (5.6), die in zeitbuch geprüft und übernommen werden; ohne werden sie wie alle anderen behandelt. |
+| Schreibzugriff YouTrack | Nur für Vorschläge: Update bestehender Work Items mit den Feldern author, duration und text. Nicht: Work Items anlegen oder löschen, Tickets ändern, Work Item umhängen, Arbeitstyp oder Datum ändern, Übernahme zurücknehmen. |
 | Feldkonfiguration | Env-Variablen mit Defaults und Konfigurationsprüfung (8.1). |
 | Abrechenbarkeit | Work-Item-Attribut Abrechenbar (ja/nein), kein eigener Arbeitstyp. Leer = abrechenbar. |
 | Rundung | Immer aufwärts auf 15 Minuten je Tag und Ziel. |

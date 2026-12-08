@@ -2,7 +2,8 @@
 
 Kleine Web-App: liest Work Items aus YouTrack, ordnet sie Abrechnungsprojekten
 und -positionen zu, zeigt gerundete Zeitzeilen zum Übertragen in externe
-Systeme und bucht sie per API nach Dolibarr. Fachliche Grundlage ist
+Systeme und bucht sie per API nach Dolibarr. Work Items anderer Autoren sind
+Vorschläge, die in der Sicht „Prüfen“ übernommen werden. Fachliche Grundlage ist
 `docs/konzept.md`; die API-Befunde stehen in `docs/api-verifikation.md`.
 UI, Doku und Fehlermeldungen sind auf Deutsch.
 
@@ -35,8 +36,14 @@ UI, Doku und Fehlermeldungen sind auf Deutsch.
   Arbeitstypen sind dynamisch: Nur `ZEITBUCH_YT_WORK_MEETING` hat eine
   Sonderregel, jeder andere nicht leere Typ wird normal gebucht, leer = nicht
   zuordenbar. Keine Liste erlaubter Typen einführen.
+  Vorschlag = Work Item, dessen author nicht `ZEITBUCH_YT_APPROVED_AUTHOR` ist
+  (egal welcher User); leer = Funktion aus, keine Vorschläge. Vorschläge fließen
+  nicht in Zeitzeilen, übertragen-Zustand und Dolibarr (`approved_only` in
+  `load_month`). Kein Login fest verdrahtet oder als Default.
   Reine Funktionen, keine I/O. Hier liegt die Fachlogik; Änderungen nur mit Test.
 - `app/month.py` – Monatsauswertung für die UI, übertragen-Zustand.
+- `app/review.py` – Sicht „Prüfen“ und Schreibpfad nach YouTrack (Übernehmen,
+  Dauer/Text ändern).
 - `app/sync.py` – Dolibarr-Vorschau und -Übertragung (Konzept 7).
 - `app/backends/` – `youtrack.py` und `dolibarr.py` mit je echter und
   Mock-Implementierung. `ZEITBUCH_BACKEND=auto` nimmt je System den Mock, wenn
@@ -45,7 +52,16 @@ UI, Doku und Fehlermeldungen sind auf Deutsch.
 
 ## YouTrack
 
-- **Nur lesend.** Kein Schreibzugriff, auch nicht „nur kurz“.
+- **Schreiben nur für „Vorschläge übernehmen“:** ausschließlich Update
+  bestehender Work Items mit den Feldern `author`, `duration` und `text`
+  (`POST /api/issues/{issue}/timeTracking/workItems/{id}`). Verboten: Work Items
+  anlegen oder löschen, Tickets ändern, andere Felder schreiben. Die Backends
+  haben dafür keine Methoden (ein Test prüft das).
+- Direkt vor jedem Update das Work Item neu lesen und mit dem angezeigten Stand
+  vergleichen (inkl. `updated`); abweichend = nichts schreiben. Jedes Work Item
+  einzeln, Ergebnis je Work Item melden. Schreibende Requests folgen keiner
+  Umleitung (requests macht aus einem umgeleiteten POST ein GET). Details:
+  `docs/api-verifikation.md`.
 - Work Items über `/api/workItems` mit `startDate`/`endDate` (inklusive) und
   `query=project: {A}, {B}`; immer mit `$top`/`$skip` paginieren (Default 42).
 - `date` eines Work Items ist UTC-Mitternacht → UTC-Datum verwenden.
@@ -87,6 +103,8 @@ UI, Doku und Fehlermeldungen sind auf Deutsch.
 - Lokal: `ZEITBUCH_BACKEND=mock ZEITBUCH_DB=./data/zeitbuch.db .venv/bin/python -m app`.
 - Der YouTrack-Mock verschiebt die Beispieldaten (September 2026) in den
   angefragten Monat; Tests nutzen `MockYouTrack(shift_month=False)` und `2026-09`.
+  Änderungen an Work Items hält der Mock nur im Arbeitsspeicher; `deny_update`
+  simuliert ein fehlendes Recht (403).
 - Ein neuer Backend-Aufruf gehört in beide Implementierungen und in einen Test
   (echte Implementierung gegen Fake-HTTP, siehe `tests/test_dolibarr.py`).
 

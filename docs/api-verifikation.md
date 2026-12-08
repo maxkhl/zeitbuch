@@ -40,6 +40,45 @@ und `/api/admin/projects/{id}/timeTrackingSettings?fields=enabled,workItemTypes(
 > Projektliste braucht zusätzlich ein Geschäftspartner-Recht, siehe
 > [Projektliste](#dolibarr-2302-projektliste-und-geschäftspartner-rechte).
 
+## YouTrack: Work Item ändern (Vorschläge übernehmen)
+
+Geprüft am 08.12.2026 an einer echten Instanz mit zwei Test-Work-Items, die ein
+Assistenz-Benutzer angelegt hatte (author = creator = `<assistent>`). Der Token
+gehört dem eigenen Benutzer `<zeitbuch>`, nicht dem Ziel-User `<ziel-login>`.
+
+```bash
+F='id,author(id,login),creator(id,login),duration(minutes),text,date,type(name),updated'
+curl -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  "$YT/api/issues/<ISSUE>/timeTracking/workItems/<ID>?fields=$F" \
+  -d '{"author":{"login":"<ziel-login>"},"duration":{"minutes":47},"text":"…"}'
+```
+
+| Frage | Befund |
+|---|---|
+| Lässt sich `author` ändern? | **Ja.** `{"author": {"login": …}}` genügt, die Benutzer-ID ist nicht nötig. Antwort 200 mit dem geänderten Work Item (`fields` wie beim Lesen). |
+| Bleibt `creator` erhalten? | **Ja**, `creator` bleibt der Assistenz-Benutzer. |
+| Teil-Update | Nur übergebene Felder werden geändert; ein Body nur mit `duration`/`text` lässt `author` unverändert. |
+| `updated` | `null` bei nie geänderten Work Items, danach Zeitstempel in ms; jede Änderung setzt ihn neu. zeitbuch nimmt ihn in den Vergleich mit dem angezeigten Stand auf. |
+| Fehlendes Recht | **403** mit `{"error":"Forbidden","error_description":"HTTP 403 Forbidden"}` – ohne Hinweis, welches Recht fehlt. Lesen klappt weiter, nichts wird geändert. Gilt auch für ein Update nur von Dauer/Text. |
+| Rechte | Nach dem Freischalten der Work-Item-Änderungsrechte in der Projektrolle des Token-Benutzers: 200. Da der Token einem eigenen Benutzer gehört, ist für ihn jedes Work Item fremd; nötig sind **„Update Work Item“** und **„Update Not Own Work Item“**. Ob eines davon allein genügt, wurde nicht einzeln geprüft. |
+| Benutzer prüfen | `GET /api/users/{login}?fields=id,login` → 200 mit `login`, unbekannt → 404 `Entity with id … not found`. Mit den Leserechten des Tokens möglich. |
+
+Folgen für die Umsetzung:
+
+1. **Keine Umleitung folgen:** Zeigt die URL auf einen Proxy, der umleitet
+   (z. B. Forward-Auth-Anmeldung, `http` → `https`), antwortet er mit 302.
+   `requests` macht aus einem umgeleiteten POST ein GET; YouTrack lieferte dann
+   das unveränderte Work Item, und es sähe nach Erfolg aus. zeitbuch sendet
+   Updates deshalb mit `allow_redirects=False` und meldet 3xx als Fehler.
+2. **Antwort prüfen:** zeitbuch vergleicht author, Dauer und Text der Antwort mit
+   dem Gesendeten und meldet eine Abweichung.
+3. **403-Meldung:** Weil YouTrack das Recht nicht nennt, nennt zeitbuch die
+   nötigen Rechte selbst.
+4. **Exakter Login:** Vorschläge werden über einen genauen Vergleich von
+   `author.login` mit `ZEITBUCH_YT_APPROVED_AUTHOR` erkannt. Die
+   Konfigurationsprüfung meldet einen Fehler, wenn YouTrack den Login anders
+   schreibt.
+
 ## Dolibarr 23.0.2: Aufgaben
 
 - **Anlegen:** `POST /api/index.php/tasks` mit Pflichtfeldern `ref`, `label`,

@@ -1,11 +1,16 @@
-"""YouTrack: nur lesend. Echte REST-Anbindung und Mock auf Basis von testdata/."""
+"""YouTrack: lesend, dazu genau ein Schreibzugriff – Autor, Dauer und Text eines
+bestehenden Work Items ändern („Vorschläge übernehmen“). Nie Work Items anlegen oder
+löschen, nie Tickets ändern. Echte REST-Anbindung und Mock auf Basis von testdata/."""
 
 import json
 import logging
+import time
 from datetime import date, datetime, timezone
 from pathlib import Path
+from urllib.parse import quote
 
 from ..model import Issue, WorkItem
+from ..rules import load_authors
 from . import BackendError, response_detail
 
 log = logging.getLogger(__name__)
@@ -13,7 +18,7 @@ log = logging.getLogger(__name__)
 TESTDATA = Path(__file__).resolve().parent.parent.parent / "testdata" / "youtrack"
 
 WORK_ITEM_FIELDS = ("id,date,duration(minutes),type(name),text,author(login),issue(idReadable),created,"
-                    "attributes(name,value(name))")
+                    "updated,attributes(name,value(name))")
 ISSUE_FIELDS = ("idReadable,summary,project(shortName),parent(issues(idReadable)),"
                 "customFields(name,value(name,text,login))")
 PAGE = 500
@@ -51,7 +56,29 @@ def parse_work_item(raw):
         created=int(raw.get("created") or 0),
         attributes={a["name"]: _field_value(a.get("value")) for a in raw.get("attributes") or []
                     if a.get("name")},
+        updated=int(raw.get("updated") or 0),
     )
+
+
+def update_body(author=None, minutes=None, text=None):
+    """Body für das Ändern eines Work Items; nur übergebene Felder."""
+    body = {}
+    if author is not None:
+        body["author"] = {"login": author}
+    if minutes is not None:
+        body["duration"] = {"minutes": minutes}
+    if text is not None:
+        body["text"] = text
+    return body
+
+
+def forbidden_message(issue, wi_id):
+    # YouTrack nennt im 403 kein Recht ({"error": "Forbidden", ...}), siehe api-verifikation.md
+    project = issue.split("-")[0]
+    return (f"YouTrack verweigert das Ändern von Work Item {wi_id} an {issue} (HTTP 403): "
+            f"Dem Token-Benutzer fehlt in Projekt {project} das Recht „Update Not Own Work Item“ "
+            f"(dazu „Update Work Item“ und „Read Work Item“). Rolle des Token-Benutzers in "
+            f"YouTrack prüfen.")
 
 
 def parse_issue(raw):
@@ -101,7 +128,7 @@ class YouTrackBase:
         """Work Items des Zeitraums plus alle nötigen Tickets (Kette und Abrechnungstickets)."""
         if not projects:
             return [], {}
-        items = self.work_items(start, end, projects, yt.authors)
+        items = self.work_items(start, end, projects, load_authors(yt.authors, yt.approved_author))
         issues = {i.id: i for i in self.billing_issues(projects, yt)}
         wanted = {wi.issue for wi in items}
         while True:
@@ -227,6 +254,64 @@ class YouTrack(YouTrackBase):
                        {"fields": "enabled,workItemTypes(name),attributes(name,values(name))"})
         return parse_project_config(fields, tt)
 
+    def user(self, login):
+        """→ {"id", "login"} oder None, wenn es den Login nicht gibt."""
+        try:
+            raw = self._get(f"/api/users/{quote(login, safe='')}", {"fields": "id,login"})
+        except BackendError as e:
+            if e.status == 404:
+                return None
+            raise
+        return {"id": raw.get("id"), "login": raw.get("login")}
+
+    def _work_item_path(self, issue, wi_id):
+        return (f"/api/issues/{quote(issue, safe='')}/timeTracking/workItems/"
+                f"{quote(wi_id, safe='')}")
+
+    def work_item(self, issue, wi_id):
+        """Ein Work Item frisch lesen; None, wenn es nicht (mehr) existiert."""
+        try:
+            raw = self._get(self._work_item_path(issue, wi_id), {"fields": WORK_ITEM_FIELDS})
+        except BackendError as e:
+            if e.status == 404:
+                return None
+            raise
+        return parse_work_item(raw)
+
+    def update_work_item(self, issue, wi_id, author=None, minutes=None, text=None):
+        """Ändert author, Dauer und/oder Text eines bestehenden Work Items. → neuer Stand."""
+        import requests
+
+        path = self._work_item_path(issue, wi_id)
+        try:
+            # Keiner Umleitung folgen: requests macht bei 302 aus dem POST ein GET, das
+            # Ergebnis sähe dann wie ein Erfolg aus, ohne dass etwas geschrieben wurde.
+            r = self.session.post(self.url + path, params={"fields": WORK_ITEM_FIELDS},
+                                  json=update_body(author, minutes, text),
+                                  timeout=self.timeout, allow_redirects=False)
+        except requests.RequestException as e:
+            raise BackendError(f"YouTrack nicht erreichbar: {e.__class__.__name__}")
+        status = r.status_code
+        if 300 <= status < 400:
+            msg = (f"YouTrack-Adresse leitet um (HTTP {status}) – Work Item {wi_id} wurde nicht "
+                   f"geändert. ZEITBUCH_YOUTRACK_URL muss direkt auf YouTrack zeigen.")
+        elif status == 403:
+            msg = forbidden_message(issue, wi_id)
+        elif status == 404:
+            msg = f"Work Item {wi_id} an {issue} gibt es in YouTrack nicht (mehr)"
+        elif status >= 400:
+            detail = response_detail(r, lambda d: d.get("error_description") or d.get("error"))
+            msg = f"YouTrack-Fehler HTTP {status} beim Ändern von Work Item {wi_id}"
+            msg += f": {detail}" if detail else ""
+        else:
+            try:
+                return parse_work_item(r.json())
+            except (ValueError, KeyError, TypeError, AttributeError):
+                msg = (f"YouTrack lieferte nach dem Ändern von Work Item {wi_id} keine lesbare "
+                       f"Antwort – Stand in YouTrack prüfen")
+        log.warning("%s", msg)
+        raise BackendError(msg, status)
+
 
 class MockYouTrack(YouTrackBase):
     """Liest anonymisierte API-Antworten aus testdata/youtrack/.
@@ -245,6 +330,7 @@ class MockYouTrack(YouTrackBase):
         self.raw_issues = load("issues.json")
         self.raw_projects = load("projects.json")
         self.shift_month = shift_month
+        self.deny_update = set()
 
     def issue_url(self, issue_id):
         return f"https://youtrack.example.org/issue/{issue_id}"
@@ -292,3 +378,36 @@ class MockYouTrack(YouTrackBase):
             if p["shortName"] == short_name:
                 return parse_project_config(p["customFields"], p["timeTrackingSettings"])
         return None
+
+    # Schreibzugriff des Mocks: ändert nur den Arbeitsspeicher, nie testdata/.
+    # deny_update: IDs, bei denen ein fehlendes Recht (403) simuliert wird.
+
+    def user(self, login):
+        logins = {(r.get("author") or {}).get("login") for r in self.raw_work_items}
+        return {"id": f"mock-{login}", "login": login} if login in logins else None
+
+    def _raw(self, issue, wi_id):
+        for raw in self.raw_work_items:
+            if raw["id"] == wi_id and (raw.get("issue") or {}).get("idReadable") == issue:
+                return raw
+        return None
+
+    def work_item(self, issue, wi_id):
+        raw = self._raw(issue, wi_id)
+        return parse_work_item(raw) if raw else None
+
+    def update_work_item(self, issue, wi_id, author=None, minutes=None, text=None):
+        raw = self._raw(issue, wi_id)
+        if raw is None:
+            raise BackendError(f"Work Item {wi_id} an {issue} gibt es in YouTrack nicht (mehr)", 404)
+        if wi_id in self.deny_update:
+            raise BackendError(forbidden_message(issue, wi_id), 403)
+        body = update_body(author, minutes, text)
+        if "author" in body:
+            raw["author"] = {"login": author, "$type": "User"}
+        if "duration" in body:
+            raw["duration"] = {"minutes": minutes, "$type": "DurationValue"}
+        if "text" in body:
+            raw["text"] = text
+        raw["updated"] = int(time.time() * 1000)
+        return parse_work_item(raw)

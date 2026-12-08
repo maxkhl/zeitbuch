@@ -4,7 +4,9 @@ import pytest
 
 from app.config import FieldConfig
 from app.model import Issue, WorkItem
-from app.rules import POSITION, PROJECT, evaluate, format_decimal, format_hm, round_up
+from app.rules import (ASSIGNED, EMPTY, NONBILLABLE, POSITION, PROJECT, UNASSIGNABLE, Resolver,
+                       approved_only, assign, evaluate, format_decimal, format_hm, is_proposal,
+                       load_authors, round_up)
 
 YT = FieldConfig()
 D1 = date(2026, 10, 5)
@@ -372,3 +374,56 @@ def test_konfigurierte_feldnamen():
     }
     (row,) = evaluate([WorkItem("1", "A-2", D1, 20, "Doing")], issues, yt).rows
     assert row.target == "A-1" and row.minutes == 30
+
+
+# ------------------------------------------------------------ Vorschläge
+
+def by(author, issue="CON-10", minutes=30, day=D1):
+    w = wi(issue, minutes, day=day)
+    return WorkItem(w.id, w.issue, w.date, w.minutes, w.work_type, w.text, author, w.created)
+
+
+def test_vorschlag_ist_jeder_andere_autor():
+    assert not is_proposal(by("max"), "max")
+    assert is_proposal(by("assistent"), "max")
+    assert is_proposal(by("kollege"), "max")
+    assert is_proposal(by(None), "max")
+
+
+def test_vorschlaege_fliessen_nicht_in_zeitzeilen():
+    items = [by("max", minutes=20), by("assistent", minutes=50), by("kollege", minutes=40)]
+    r = run(approved_only(items, "max"))
+    assert [(row.target, row.raw_minutes, row.minutes) for row in r.rows] == [("CON-2", 20, 30)]
+    assert r.problems == [] and r.nonbillable == []
+
+
+def test_vorschlaege_auch_nicht_unter_nicht_zuordenbar():
+    items = [by("max"), by("assistent", issue="CON-99")]
+    assert run(approved_only(items, "max")).problems == []
+
+
+def test_funktion_aus_bei_leerem_ziel_user():
+    items = [by("max", minutes=20), by("assistent", minutes=50)]
+    assert not any(is_proposal(w, "") for w in items)
+    assert approved_only(items, "") == items
+    assert run(approved_only(items, "")).rows[0].raw_minutes == 70
+
+
+@pytest.mark.parametrize("authors, approved, expected", [
+    ((), "max", ()),  # leer = alle, Ziel-User ist dabei
+    (("assistent",), "max", ("assistent", "max")),
+    (("max", "assistent"), "max", ("max", "assistent")),
+    (("assistent",), "", ("assistent",)),  # Funktion aus: wie bisher
+])
+def test_ziel_user_wird_immer_mitgeladen(authors, approved, expected):
+    assert load_authors(authors, approved) == expected
+
+
+def test_zuordnung_je_work_item():
+    res = Resolver(issues_beispiel(), YT)
+    a = assign(res, wi("CON-12", 30, type="Besprechung"))
+    assert a.status == ASSIGNED and a.target.id == "CON-4" and a.redirected
+    assert assign(res, wi("CON-99", 30)).status == UNASSIGNABLE
+    assert assign(res, wi("CON-10", 30, type=None)).reason == "Arbeitstyp fehlt"
+    assert assign(res, wi("CON-10", 30, billable="nein")).status == NONBILLABLE
+    assert assign(res, wi("CON-10", 0)).status == EMPTY

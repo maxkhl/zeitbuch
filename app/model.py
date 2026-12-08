@@ -16,6 +16,7 @@ class WorkItem:
     created: int = 0  # ms, nur für eine stabile Reihenfolge
     # Work-Item-Attribute: Name → Wert, None = leer
     attributes: dict = field(default_factory=dict, compare=False)
+    updated: int = 0  # ms der letzten Änderung, 0 = nie geändert; Teil des angezeigten Stands
 
 
 @dataclass

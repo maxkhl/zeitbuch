@@ -4,7 +4,7 @@ import calendar
 import re
 from datetime import date
 
-from .rules import PROJECT, evaluate, format_decimal, format_hm
+from .rules import PROJECT, approved_only, evaluate, format_decimal, format_hm, is_proposal
 
 
 def parse_month(value):
@@ -21,11 +21,16 @@ def duration(minutes):
 
 
 def load_month(youtrack, db, yt, month):
-    """→ (Result der Regeln, Tickets). Nur gemappte YouTrack-Projekte."""
+    """→ (Result der Regeln, Tickets, offene Vorschläge). Nur gemappte YouTrack-Projekte.
+
+    Vorschläge (author ≠ ZEITBUCH_YT_APPROVED_AUTHOR) fließen nicht ins Result und damit
+    weder in Zeitzeilen noch in den übertragen-Zustand oder nach Dolibarr.
+    """
     start, end = parse_month(month)
     projects = [p["short_name"] for p in db.projects()]
     items, issues = youtrack.load(start, end, projects, yt)
-    return evaluate(items, issues, yt), issues
+    proposals = [wi for wi in items if is_proposal(wi, yt.approved_author)]
+    return evaluate(approved_only(items, yt.approved_author), issues, yt), issues, proposals
 
 
 def transfer_state(row, snapshot):
@@ -43,7 +48,7 @@ def transfer_state(row, snapshot):
 
 
 def month_view(youtrack, db, yt, month):
-    result, issues = load_month(youtrack, db, yt, month)
+    result, issues, proposals = load_month(youtrack, db, yt, month)
     snapshots = db.transfers(month)
     url = youtrack.issue_url
 
@@ -133,5 +138,7 @@ def month_view(youtrack, db, yt, month):
             "problems": len(problems),
             "changed": changed + len(removed),
             "open": sum(1 for r in rows if r["external"] and not r["transfer"]),
+            "proposals": len(proposals),
+            "proposals_duration": duration(sum(wi.minutes for wi in proposals)),
         },
     }

@@ -187,6 +187,63 @@ class Resolver:
         return text or (logged.summary if logged else wi.issue)
 
 
+# ------------------------------------------------------------ Vorschläge
+
+def is_proposal(wi, approved_author):
+    """Vorschlag = Work Item, dessen author nicht der Ziel-User ist. Ohne Ziel-User
+    (ZEITBUCH_YT_APPROVED_AUTHOR leer) gibt es keine Vorschläge."""
+    return bool(approved_author) and wi.author != approved_author
+
+
+def approved_only(work_items, approved_author):
+    """Nur übernommene Work Items – nur sie zählen für Zeitzeilen und Dolibarr."""
+    return [wi for wi in work_items if not is_proposal(wi, approved_author)]
+
+
+def load_authors(authors, approved_author):
+    """Autoren-Filter für das Laden: leer = alle. ZEITBUCH_YT_AUTHORS schränkt nur ein,
+    wessen Vorschläge geladen werden; der Ziel-User wird immer mitgeladen."""
+    authors = tuple(authors)
+    if authors and approved_author and approved_author not in authors:
+        return authors + (approved_author,)
+    return authors
+
+
+# ------------------------------------------------------------ Zuordnung je Work Item
+
+ASSIGNED = "assigned"
+UNASSIGNABLE = "unassignable"
+NONBILLABLE = "nonbillable"
+EMPTY = "empty"  # Dauer 0, wird übergangen
+
+
+@dataclass
+class Assignment:
+    work_item: object
+    status: str  # ASSIGNED, UNASSIGNABLE, NONBILLABLE oder EMPTY
+    target: object = None  # Issue des Ziels (ASSIGNED)
+    project: object = None  # Issue des Abrechnungsprojekts (ASSIGNED, NONBILLABLE)
+    redirected: bool = False
+    reason: str = ""  # Grund bei UNASSIGNABLE
+
+
+def assign(res, wi):
+    """Ordnet ein einzelnes Work Item zu (5.1/5.2)."""
+    if wi.minutes <= 0:
+        return Assignment(wi, EMPTY)
+    yt = res.yt
+    # Nicht abrechenbar zuerst: wird nie gebucht, Arbeitstyp und Ziel spielen keine Rolle
+    if wi.attributes.get(yt.attr_billable) == yt.attr_billable_no:
+        return Assignment(wi, NONBILLABLE, project=res.billing_project_of(wi.issue))
+    if not wi.work_type:
+        return Assignment(wi, UNASSIGNABLE, reason="Arbeitstyp fehlt")
+    try:
+        target, project, redirected = res.target(wi)
+    except _Unassignable as e:
+        return Assignment(wi, UNASSIGNABLE, reason=str(e))
+    return Assignment(wi, ASSIGNED, target, project, redirected)
+
+
 def evaluate(work_items, issues, yt):
     """Work Items → Zeitzeilen, nicht zuordenbare und nicht abrechenbare Einträge."""
     res = Resolver(issues, yt)
@@ -196,25 +253,21 @@ def evaluate(work_items, issues, yt):
     nonbillable = []
 
     for wi in sorted(work_items, key=lambda w: (w.date, w.created, w.id)):
-        if wi.minutes <= 0:
+        a = assign(res, wi)
+        if a.status == EMPTY:
             continue
         logged = issues.get(wi.issue)
         summary = logged.summary if logged else ""
-        # Nicht abrechenbar zuerst: wird nie gebucht, Arbeitstyp und Ziel spielen keine Rolle
-        if wi.attributes.get(yt.attr_billable) == yt.attr_billable_no:
-            project = res.billing_project_of(wi.issue)
+        if a.status == NONBILLABLE:
+            project = a.project
             nonbillable.append(NonBillable(
                 wi, summary, project.id if project else None,
                 project.summary if project else None))
             continue
-        if not wi.work_type:
-            problems.append(Problem(wi, summary, "Arbeitstyp fehlt"))
+        if a.status == UNASSIGNABLE:
+            problems.append(Problem(wi, summary, a.reason))
             continue
-        try:
-            target, project, redirected = res.target(wi)
-        except _Unassignable as e:
-            problems.append(Problem(wi, summary, str(e)))
-            continue
+        target, project, redirected = a.target, a.project, a.redirected
 
         key = (wi.date, target.id)
         row = rows.get(key)

@@ -1,6 +1,6 @@
 "use strict";
 
-const TABS = ["overview", "external", "problems", "dolibarr", "settings"];
+const TABS = ["overview", "review", "external", "problems", "dolibarr", "settings"];
 const WEEKDAYS = ["So", "Mo", "Di", "Mi", "Do", "Fr", "Sa"];
 
 const ACTIONS = {
@@ -26,6 +26,15 @@ const state = {
   check: null,
   filterDay: "",
   filterProject: "",
+  review: {
+    period: "week",
+    date: "", // JJJJ-MM-TT, irgendein Tag im angezeigten Zeitraum
+    data: null, // /api/review
+    loading: false,
+    busy: false,
+    result: null, // Ergebnis des letzten Speicherns/Übernehmens
+    edits: {}, // Work-Item-ID → {hm, text}, noch nicht gespeichert
+  },
 };
 
 // ------------------------------------------------------------------ Helfer
@@ -121,6 +130,26 @@ function shiftMonth(month, delta) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
 }
 
+function pad2(n) {
+  return String(n).padStart(2, "0");
+}
+
+function todayIso() {
+  const d = new Date();
+  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+}
+
+function addDaysIso(iso, n) {
+  const [y, m, d] = iso.split("-").map(Number);
+  return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10);
+}
+
+// „1:30“ → 90; null, wenn es kein h:mm ist
+function parseHm(s) {
+  const m = /^\s*(\d{1,2}):([0-5]\d)\s*$/.exec(s || "");
+  return m ? Number(m[1]) * 60 + Number(m[2]) : null;
+}
+
 function duration(d) {
   return `${esc(d.hm)} <span class="muted">(${esc(d.decimal)})</span>`;
 }
@@ -142,6 +171,8 @@ async function loadInfo() {
   banner.hidden = !mocks.length;
   banner.textContent = `MOCK-MODUS – ${mocks.join(" und ")} simuliert, es werden keine echten Daten gelesen oder gebucht`;
   renderConfigBanner(state.info.check);
+  document.querySelector('.tab[data-tab="review"]').hidden = !state.info.review;
+  if (state.tab === "review") setTab(state.info.review ? "review" : "overview");
   // Die Startprüfung läuft im Hintergrund; bis sie fertig ist, nachfragen
   if (!state.info.check.done) setTimeout(loadInfo, 2000);
 }
@@ -210,7 +241,7 @@ function render() {
     document.querySelector(`.tab[data-tab="${t}"]`).classList.toggle("active", t === state.tab);
   }
   updateBadges();
-  const fn = { overview: renderOverview, external: renderExternal, problems: renderProblems,
+  const fn = { overview: renderOverview, review: renderReview, external: renderExternal, problems: renderProblems,
     dolibarr: renderDolibarr, settings: renderSettings }[state.tab];
   fn($(`#tab-${state.tab}`));
 }
@@ -225,6 +256,11 @@ function updateBadges() {
   ext.title = d ? `${d.totals.open} offen, ${d.totals.changed} geändert` : "";
   prob.hidden = !(d && d.totals.problems);
   prob.textContent = d ? d.totals.problems : "";
+  const rev = $("#badge-review");
+  const proposals = d ? d.totals.proposals : 0;
+  rev.hidden = !proposals;
+  rev.textContent = proposals;
+  rev.title = proposals ? `${proposals} offene(r) Vorschlag/Vorschläge im Monat` : "";
   updateLight();
 }
 
@@ -271,6 +307,11 @@ function renderOverview(el) {
     <div class="card ${t.changed ? "warn" : ""}"><div class="label">Übertragen, aber geändert</div><div class="value">${t.changed}</div></div>
     <div class="card"><div class="label">Nicht abrechenbar (roh, nicht gebucht)</div><div class="value">${esc(t.nonbillable.hm)} <small>${esc(t.nonbillable.decimal)}</small></div></div>
   </div>`;
+
+  if (t.proposals) {
+    html += `<div class="notice info">${t.proposals} Vorschlag/Vorschläge (${esc(t.proposals_duration.hm)}) in diesem Monat noch
+      nicht übernommen – sie zählen erst nach dem Übernehmen. <a href="#review" data-goto="review">Prüfen</a></div>`;
+  }
 
   if (t.problems) {
     html += `<div class="notice bad">${t.problems} Work Item(s) nicht zuordenbar – sie fehlen in allen Ausgaben.
@@ -530,6 +571,273 @@ function renderSettings(el) {
   el.innerHTML = html;
 }
 
+
+// ------------------------------------------------------------------ Prüfen
+
+const PERIODS = { day: "Tag", week: "Woche", month: "Monat" };
+const MONTHS = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August",
+  "September", "Oktober", "November", "Dezember"];
+
+function defaultReviewDate() {
+  return state.month === currentMonth() ? todayIso() : `${state.month}-01`;
+}
+
+function reviewItems() {
+  const d = state.review.data;
+  return d ? d.days.flatMap((day) => day.items) : [];
+}
+
+function findItem(id) {
+  return reviewItems().find((i) => i.id === id);
+}
+
+function isDirty(item) {
+  const ed = state.review.edits[item.id];
+  if (!ed) return false;
+  return (ed.hm !== undefined && parseHm(ed.hm) !== item.minutes)
+    || (ed.text !== undefined && ed.text !== item.text);
+}
+
+function dirtyItems() {
+  return reviewItems().filter(isDirty);
+}
+
+// Vor dem Wechsel des Zeitraums: ungespeicherte Änderungen nur nach Rückfrage verwerfen
+function discardEdits() {
+  const n = dirtyItems().length;
+  if (n && !window.confirm(`${n} ungespeicherte Änderung(en) verwerfen?`)) return false;
+  state.review.edits = {};
+  return true;
+}
+
+async function loadReview(keepResult = false) {
+  const rv = state.review;
+  if (!rv.date) rv.date = defaultReviewDate();
+  rv.loading = true;
+  if (!keepResult) rv.result = null;
+  render();
+  try {
+    rv.data = await api("GET", `/api/review?period=${encodeURIComponent(rv.period)}&date=${encodeURIComponent(rv.date)}`);
+    showError("");
+  } catch (e) {
+    rv.data = null;
+    showError(`Prüfen nicht ladbar: ${e.message}`);
+  } finally {
+    rv.loading = false;
+  }
+  render();
+}
+
+function shiftReview(delta) {
+  const rv = state.review;
+  if (!discardEdits()) return;
+  if (rv.period === "day") rv.date = addDaysIso(rv.date, delta);
+  else if (rv.period === "week") rv.date = addDaysIso(rv.date, 7 * delta);
+  else rv.date = `${shiftMonth(rv.date.slice(0, 7), delta)}-01`;
+  loadReview();
+}
+
+function setPeriod(period) {
+  if (!PERIODS[period] || period === state.review.period) return;
+  if (!discardEdits()) return;
+  state.review.period = period;
+  loadReview();
+}
+
+function rangeLabel() {
+  const rv = state.review;
+  const d = rv.data;
+  if (!d) return esc(rv.date ? shortDate(rv.date) : "");
+  if (d.period === "day") return fmtDate(d.start);
+  if (d.period === "week") return `${shortDate(d.start)} – ${shortDate(d.end)}`;
+  return `${MONTHS[Number(d.start.slice(5, 7)) - 1]} ${d.start.slice(0, 4)}`;
+}
+
+// Eintrag für /api/review/save; ungespeicherte Änderungen der Zeile gehen mit
+function reviewEntry(item, approve) {
+  const e = { id: item.id, issue: item.issue, shown: item.shown, approve };
+  const ed = state.review.edits[item.id] || {};
+  if (ed.hm !== undefined) {
+    const minutes = parseHm(ed.hm);
+    if (minutes === null || minutes < 1) {
+      throw new Error(`${item.issue} (Work Item ${item.id}): Dauer als h:mm eingeben, z. B. 1:30`);
+    }
+    if (minutes !== item.minutes) e.minutes = minutes;
+  }
+  if (ed.text !== undefined && ed.text !== item.text) e.text = ed.text;
+  return e;
+}
+
+async function saveReview(items, approve, question) {
+  const rv = state.review;
+  let entries;
+  try {
+    entries = items.map((i) => reviewEntry(i, approve));
+  } catch (e) {
+    showError(e.message);
+    return;
+  }
+  if (!approve) entries = entries.filter((e) => e.minutes !== undefined || e.text !== undefined);
+  if (!entries.length) return;
+  if (question && !window.confirm(question)) return;
+  rv.busy = true;
+  render();
+  try {
+    const r = await api("POST", "/api/review/save", { items: entries });
+    rv.result = r;
+    for (const x of r.results) {
+      if (x.status === "approved" || x.status === "saved") delete rv.edits[x.id];
+    }
+    showError("");
+  } catch (e) {
+    showError(`Speichern fehlgeschlagen: ${e.message}`);
+  } finally {
+    rv.busy = false;
+  }
+  // Neuer Stand aus YouTrack; der Monat zählt die offenen Vorschläge für die Navigation
+  state.plan = null;
+  await Promise.all([loadReview(true), loadMonth()]);
+}
+
+function proposalsOf(day) {
+  return day.items.filter((i) => i.proposal);
+}
+
+function approveDay(date) {
+  const day = state.review.data && state.review.data.days.find((d) => d.date === date);
+  if (!day) return;
+  const items = proposalsOf(day);
+  saveReview(items, true, `${items.length} Vorschlag/Vorschläge vom ${shortDate(date)} übernehmen?`);
+}
+
+function approveAll() {
+  const items = reviewItems().filter((i) => i.proposal);
+  saveReview(items, true, `Alle ${items.length} Vorschlag/Vorschläge im angezeigten Zeitraum (${rangeLabel()}) übernehmen?`);
+}
+
+function textRows(text) {
+  const lines = String(text || "").split("\n").reduce((n, l) => n + Math.max(1, Math.ceil(l.length / 36)), 0);
+  return Math.min(5, Math.max(1, lines));
+}
+
+function targetCell(i) {
+  const t = i.target;
+  if (i.status === "unassignable") {
+    return `<span class="tag bad">nicht zuordenbar</span><span class="old">${esc(i.reason)}</span>`;
+  }
+  if (i.status === "empty") return `<span class="tag">Dauer 0 – wird nicht gebucht</span>`;
+  const label = t ? (t.kind === "project" ? `${link(t.url, t.id)} <em>Projektebene</em> ${esc(t.label)}`
+    : `${link(t.url, t.id)} ${esc(t.label)}`) : "";
+  if (i.status === "nonbillable") {
+    return `<span class="tag">nicht abrechenbar</span>${label ? `<span class="old muted">${label}</span>` : ""}`;
+  }
+  return `${label}${t && t.redirected ? ` <span class="tag info">Abstimmung</span>` : ""}`;
+}
+
+function renderReview(el) {
+  const rv = state.review;
+  const d = rv.data;
+  const proposals = d ? d.totals.proposals : 0;
+  let html = `<div class="actions">
+    <span class="seg" role="group" aria-label="Zeitraum">${Object.entries(PERIODS).map(([k, l]) =>
+    `<button class="btn ${k === rv.period ? "active" : ""}" type="button" data-period="${k}">${l}</button>`).join("")}</span>
+    <button class="btn" type="button" data-review-shift="-1" title="Zurück" aria-label="Zurück">‹</button>
+    <span class="range">${rangeLabel()}</span>
+    <button class="btn" type="button" data-review-shift="1" title="Vor" aria-label="Vor">›</button>
+    <button class="btn primary" type="button" data-action="approve-all" ${proposals && !rv.busy && !rv.loading ? "" : "disabled"}>Alle Vorschläge im Zeitraum übernehmen${proposals ? ` (${proposals})` : ""}</button>
+  </div>`;
+
+  if (rv.result) {
+    const c = rv.result.counts;
+    const open = rv.result.results.filter((r) => r.status === "skipped" || r.status === "error");
+    const cls = c.error ? "bad" : open.length ? "warn" : "ok";
+    html += `<div class="notice ${cls}">${c.approved} übernommen, ${c.saved} gespeichert, ${c.skipped} übersprungen, ${c.error} Fehler.
+      ${open.length ? `<ul>${open.map((r) => `<li>${esc(r.issue)} · Work Item ${esc(r.id)}: ${esc(r.message)}</li>`).join("")}</ul>` : ""}</div>`;
+  }
+
+  if (rv.busy) {
+    el.innerHTML = `${html}<p class="muted">Schreibe nach YouTrack …</p>`;
+    return;
+  }
+  if (rv.loading && !d) {
+    el.innerHTML = `${html}<p class="muted">Lade aus YouTrack …</p>`;
+    return;
+  }
+  if (!d) { el.innerHTML = html; return; }
+  if (!d.projects.length) {
+    el.innerHTML = `${html}<div class="notice info">Noch kein YouTrack-Projekt eingerichtet – unter
+      <a href="#settings" data-goto="settings">Einstellungen</a> hinzufügen.</div>`;
+    return;
+  }
+
+  html += `<p class="muted">Vorschlag = Work Item, dessen Autor nicht <strong>${esc(d.approved_author)}</strong> ist. Vorschläge zählen erst nach dem
+    Übernehmen für Zeitzeilen und Dolibarr. Dauer und Text werden direkt in YouTrack gespeichert.</p>`;
+  if (!d.days.length) {
+    el.innerHTML = `${html}<div class="table-wrap"><p class="empty">Keine Work Items in diesem Zeitraum.</p></div>`;
+    return;
+  }
+
+  for (const day of d.days) {
+    const n = proposalsOf(day).length;
+    html += `<div class="day-head"><h2>${fmtDate(day.date)}</h2>
+      <span class="muted">${day.items.length} Work Item(s), ${n} Vorschlag/Vorschläge</span>
+      ${n ? `<button class="btn small" type="button" data-approve-day="${esc(day.date)}">Tag übernehmen (${n})</button>` : ""}</div>`;
+    html += `<div class="table-wrap"><table><thead><tr>
+      <th>Ticket</th><th>Ziel</th><th>Arbeitstyp</th><th class="num">Dauer</th><th>Text</th><th>Status</th><th></th>
+      </tr></thead><tbody>`;
+    for (const i of day.items) {
+      const ed = rv.edits[i.id] || {};
+      const dirty = isDirty(i);
+      const cls = dirty ? "dirty" : i.proposal ? "proposal" : "";
+      html += `<tr class="${cls}" data-item="${esc(i.id)}">
+        <td>${link(i.url, i.issue)} ${esc(i.issue_summary)}</td>
+        <td>${targetCell(i)}</td>
+        <td>${i.type ? esc(i.type) : `<span class="tag bad">leer</span>`}</td>
+        <td class="num"><input class="dur" type="text" inputmode="numeric" data-edit-hm="${esc(i.id)}"
+          value="${esc(ed.hm ?? i.hm)}" aria-label="Dauer h:mm" title="Dauer als h:mm"></td>
+        <td class="desc"><textarea class="wi-text" rows="${textRows(ed.text ?? i.text)}" data-edit-text="${esc(i.id)}" aria-label="Text">${esc(ed.text ?? i.text)}</textarea></td>
+        <td class="nowrap">${i.proposal ? `<span class="tag info">Vorschlag</span><span class="old muted">von ${esc(i.author || "?")}</span>`
+          : `<span class="tag ok">übernommen</span>`}</td>
+        <td><div class="row-actions">
+          <button class="btn small" type="button" data-save="${esc(i.id)}" ${dirty ? "" : "disabled"}>Speichern</button>
+          ${i.proposal ? `<button class="btn small primary" type="button" data-approve="${esc(i.id)}">Übernehmen</button>` : ""}
+        </div></td></tr>`;
+    }
+    html += `</tbody></table></div>`;
+    if (day.rows.length) {
+      html += `<div class="after"><h3>Zeitzeilen nach dem Übernehmen aller Vorschläge dieses Tages (gerundet)</h3>
+        <div class="table-wrap"><table><thead><tr>
+        <th>Ziel</th><th>Externe Kennung</th><th class="num">Dauer</th><th class="num">Dezimal</th><th>Beschreibung</th>
+        </tr></thead><tbody>
+        ${day.rows.map((r) => `<tr><td>${link(r.url, r.target)} ${r.target_kind === "project" ? "<em>Projektebene</em> " : ""}${esc(r.label)}</td>
+          <td class="mono">${esc(r.ext_key || "")}</td><td class="num">${esc(r.hm)}</td><td class="num">${esc(r.decimal)}</td>
+          <td class="desc">${esc(r.description)}</td></tr>`).join("")}
+        </tbody></table></div></div>`;
+    }
+  }
+  el.innerHTML = html;
+}
+
+// Eingaben nur merken und die Zeile markieren – kein Neuzeichnen, sonst ginge der Fokus verloren
+function onReviewInput(t) {
+  const id = t.dataset.editHm || t.dataset.editText;
+  const item = findItem(id);
+  if (!item) return;
+  const ed = state.review.edits[id] || (state.review.edits[id] = {});
+  if (t.dataset.editHm) {
+    ed.hm = t.value;
+    t.classList.toggle("invalid", parseHm(t.value) === null);
+  } else {
+    ed.text = t.value;
+  }
+  const dirty = isDirty(item);
+  const tr = t.closest("tr");
+  tr.classList.toggle("dirty", dirty);
+  tr.classList.toggle("proposal", !dirty && item.proposal);
+  const btn = tr.querySelector("[data-save]");
+  if (btn) btn.disabled = !dirty;
+}
+
 // ------------------------------------------------------------------ Aktionen
 
 function findRow(key) {
@@ -629,12 +937,17 @@ function setTab(tab) {
   state.tab = tab;
   if (location.hash !== `#${tab}`) history.replaceState(null, "", `#${tab}`);
   if (tab === "settings" && !state.settings) loadSettings();
+  if (tab === "review" && !state.review.data && !state.review.loading) loadReview();
   render();
 }
 
 function setMonth(month) {
   if (!/^\d{4}-\d{2}$/.test(month)) return;
+  if (!discardEdits()) { $("#month").value = state.month; return; }
   state.month = month;
+  state.review.date = defaultReviewDate();
+  state.review.data = null;
+  if (state.tab === "review") loadReview();
   $("#month").value = month;
   state.applyResult = null;
   loadMonth();
@@ -649,10 +962,16 @@ document.addEventListener("click", (ev) => {
   if (t.dataset.confirm) return setTransfer(t.dataset.confirm, true);
   if (t.dataset.unmark) return setTransfer(t.dataset.unmark, false);
   if (t.dataset.remove) return removeMapping(t.dataset.remove);
+  if (t.dataset.period) return setPeriod(t.dataset.period);
+  if (t.dataset.reviewShift) return shiftReview(Number(t.dataset.reviewShift));
+  if (t.dataset.save) { const i = findItem(t.dataset.save); return i && saveReview([i], false); }
+  if (t.dataset.approve) { const i = findItem(t.dataset.approve); return i && saveReview([i], true); }
+  if (t.dataset.approveDay) return approveDay(t.dataset.approveDay);
   switch (t.dataset.action) {
     case "preview": state.applyResult = null; return loadPlan();
     case "apply": return applyPlan();
     case "check": return runCheck();
+    case "approve-all": return approveAll();
     case "add-project": {
       const sel = $("#add-project");
       if (sel && sel.value) saveMapping(sel.value, null);
@@ -662,7 +981,11 @@ document.addEventListener("click", (ev) => {
   }
   if (t.id === "month-prev") return setMonth(shiftMonth(state.month, -1));
   if (t.id === "month-next") return setMonth(shiftMonth(state.month, 1));
-  if (t.id === "reload") { state.plan = null; return loadMonth(); }
+  if (t.id === "reload") {
+    state.plan = null;
+    if (state.tab === "review") { if (!discardEdits()) return; loadReview(); }
+    return loadMonth();
+  }
 });
 
 document.addEventListener("change", (ev) => {
@@ -672,6 +995,11 @@ document.addEventListener("change", (ev) => {
   if (t.id === "filter-day") { state.filterDay = t.value; return render(); }
   if (t.id === "filter-project") { state.filterProject = t.value; return render(); }
   if (t.id === "month" && t.value) return setMonth(t.value);
+});
+
+document.addEventListener("input", (ev) => {
+  const t = ev.target;
+  if (t.dataset.editHm || t.dataset.editText) onReviewInput(t);
 });
 
 window.addEventListener("hashchange", () => setTab(location.hash.slice(1)));

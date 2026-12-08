@@ -13,8 +13,13 @@ Zuordnung zu Abrechnungsprojekten und -positionen inklusive Besprechungsregel
 und Rundung (immer aufwärts auf 15 Minuten je Tag und Ziel) passieren
 automatisch. Fachliche Grundlage: [docs/konzept.md](docs/konzept.md).
 
-zeitbuch schreibt **nie** nach YouTrack und **löscht oder verschiebt in Dolibarr
-nie etwas**.
+Optional gelten Work Items anderer Autoren (z. B. von einem Assistenten
+angelegt) als **Vorschläge**: Sie zählen erst, wenn sie in der Sicht **Prüfen**
+übernommen sind.
+
+zeitbuch schreibt nach YouTrack **nur** beim Prüfen – Autor, Dauer und Text
+bestehender Work Items. Es legt dort nichts an, löscht nichts und ändert keine
+Tickets. In Dolibarr **löscht oder verschiebt zeitbuch nie etwas**.
 
 ## Inhalt
 
@@ -24,10 +29,11 @@ nie etwas**.
 4. [Einrichtung in YouTrack](#einrichtung-in-youtrack)
 5. [Einrichtung in Dolibarr](#einrichtung-in-dolibarr)
 6. [Bedienung](#bedienung)
-7. [Regeln in Kürze](#regeln-in-kürze)
-8. [Datensicherung](#datensicherung)
-9. [Entwicklung](#entwicklung)
-10. [API](#api)
+7. [Vorschläge übernehmen](#vorschläge-übernehmen)
+8. [Regeln in Kürze](#regeln-in-kürze)
+9. [Datensicherung](#datensicherung)
+10. [Entwicklung](#entwicklung)
+11. [API](#api)
 
 ## Setup mit Docker Compose / Dockge
 
@@ -92,7 +98,7 @@ in der Datenbank gespeichert.
 | `ZEITBUCH_HTTP_TIMEOUT` | `20` | Zeitlimit für API-Aufrufe in Sekunden |
 | `ZEITBUCH_LOG_LEVEL` | `INFO` | Log-Level |
 | `ZEITBUCH_YOUTRACK_URL` | – | Basis-URL von YouTrack ohne `/api` |
-| `ZEITBUCH_YOUTRACK_TOKEN` | – | Permanent Token eines eigenen Benutzers mit **nur Leserechten** |
+| `ZEITBUCH_YOUTRACK_TOKEN` | – | Permanent Token eines eigenen Benutzers: Leserechte, für **Prüfen** zusätzlich Work Items ändern ([Rechte](#einrichtung-in-youtrack)) |
 | `ZEITBUCH_DOLIBARR_URL` | – | Basis-URL von Dolibarr ohne `/api` |
 | `ZEITBUCH_DOLIBARR_KEY` | – | API-Key eines eigenen Benutzers (Rechte siehe unten) |
 | `ZEITBUCH_DOLIBARR_USER_ID` | leer | ID des Dolibarr-Benutzers, auf den die Zeiten gebucht werden (sein Stundensatz gilt). Leer = API-Benutzer. |
@@ -120,12 +126,15 @@ gilt für alle eingerichteten YouTrack-Projekte.
 | `ZEITBUCH_YT_WORK_MEETING` | `Besprechung` | Arbeitstyp Besprechung – einziger Typ mit Sonderregel (Umleitung auf die Abstimmungsposition). Alle anderen Arbeitstypen werden normal gebucht. |
 | `ZEITBUCH_YT_ATTR_BILLABLE` | `Abrechenbar` | Work-Item-Attribut für die Abrechenbarkeit |
 | `ZEITBUCH_YT_ATTR_BILLABLE_NO` | `nein` | Attributwert für „nicht abrechenbar“; leer oder anderer Wert = abrechenbar |
-| `ZEITBUCH_YT_AUTHORS` | leer | Kommagetrennte Logins, deren Work Items zählen; leer = alle |
+| `ZEITBUCH_YT_AUTHORS` | leer | Kommagetrennte Logins, deren Work Items geladen werden; leer = alle. Mit `ZEITBUCH_YT_APPROVED_AUTHOR` schränkt es nur ein, wessen Vorschläge geladen werden – der Ziel-User wird immer mitgeladen. |
+| `ZEITBUCH_YT_APPROVED_AUTHOR` | leer | Login des Ziel-Users für [Vorschläge übernehmen](#vorschläge-übernehmen), genau wie in YouTrack geschrieben. Work Items aller anderen Autoren sind Vorschläge. Leer = Funktion aus, alle Work Items zählen wie bisher. |
 
 **Konfigurationsprüfung:** Beim Start und im Verbindungstest prüft zeitbuch je
 YouTrack-Projekt, ob alle Felder und Werte, der Arbeitstyp Besprechung und das
 Work-Item-Attribut samt Wert existieren, und meldet
-Lücken konkret (z. B. „Feld ‚Bebuchbar‘ fehlt in Projekt XSYS“). Die App startet
+Lücken konkret (z. B. „Feld ‚Bebuchbar‘ fehlt in Projekt XSYS“). Ist
+`ZEITBUCH_YT_APPROVED_AUTHOR` gesetzt, prüft es außerdem, ob es den Login in
+YouTrack gibt (unbekannt oder anders geschrieben = Fehler). Die App startet
 trotzdem und zeigt die Meldungen als Banner oben an.
 
 ## Hinter Nginx Proxy Manager mit Authentik
@@ -163,11 +172,24 @@ Einmalig, von Hand (Konzept Abschnitt 10):
    `Bebuchbar = ja` an jedem Knoten setzen, auf den gebucht wird – **leer gilt
    als nein**. Optional genau eine Position mit `Abstimmung = ja`.
 5. Bestehende Arbeitstickets unter die passenden Positionen hängen.
-6. Legt ein Assistenz-Benutzer Work Items an, ihm das Recht dazu geben und ihn
-   ggf. in `ZEITBUCH_YT_AUTHORS` aufnehmen.
+6. Legt ein Assistenz-Benutzer Work Items an, ihm das Recht dazu geben. Mit
+   `ZEITBUCH_YT_APPROVED_AUTHOR` sind seine Work Items Vorschläge; ohne zählen
+   sie direkt (dann ggf. in `ZEITBUCH_YT_AUTHORS` aufnehmen).
 
-Der Token-Benutzer braucht nur Leserechte: Tickets, Work Items und die
+Der Token-Benutzer braucht Leserechte: Tickets, Work Items, Benutzer und die
 Projekteinstellungen (Felder, Arbeitstypen) der eingerichteten Projekte.
+
+Für **Prüfen** (`ZEITBUCH_YT_APPROVED_AUTHOR` gesetzt) braucht er in jedem
+eingerichteten Projekt zusätzlich **„Update Work Item“** und **„Update Not Own
+Work Item“**. Der Token gehört einem eigenen Benutzer; für ihn ist jedes Work
+Item fremd. Fehlt ein Recht, antwortet YouTrack nur mit `HTTP 403 Forbidden`;
+zeitbuch meldet dann je Work Item, welche Rechte nötig sind. Rechte zum Anlegen
+oder Löschen von Work Items oder zum Ändern von Tickets braucht zeitbuch nicht –
+nicht vergeben.
+
+`ZEITBUCH_YOUTRACK_URL` muss direkt auf YouTrack zeigen, ohne Umleitung (z. B.
+`http` → `https` oder eine Forward-Auth-Anmeldung im Proxy). Schreibende
+Anfragen folgen keiner Umleitung und brechen mit einer Meldung ab.
 
 ## Einrichtung in Dolibarr
 
@@ -223,7 +245,11 @@ Oben den Monat wählen. „Neu laden“ liest YouTrack erneut.
   zuordenbare Work Items oder ein Konfigurationsfehler, gelb = übertragene
   Zeilen haben sich geändert; neutrale Hinweise wie „nicht prüfbar“ färben sie
   nicht), nicht abrechenbare Zeit als eigene Summe gesamt und je
-  Abrechnungsprojekt (Rohzeit, nicht gerundet) mit Einzelliste.
+  Abrechnungsprojekt (Rohzeit, nicht gerundet) mit Einzelliste. Offene
+  Vorschläge des Monats stehen als Hinweis darüber.
+- **Prüfen** (nur mit `ZEITBUCH_YT_APPROVED_AUTHOR`): siehe
+  [Vorschläge übernehmen](#vorschläge-übernehmen). Die Zahl am Reiter sind die
+  offenen Vorschläge des oben gewählten Monats.
 - **Externe Systeme:** Zeitzeilen mit Copy-Button je Feld; Dauer als `1:45` und
   `1,75h`. Häkchen „übertragen“ setzen, sobald die Zeile im externen System
   steht. Ändert sich eine markierte Zeile später, wird sie gelb mit alt → neu
@@ -236,6 +262,56 @@ Oben den Monat wählen. „Neu laden“ liest YouTrack erneut.
   etwas geändert, bricht zeitbuch ab und zeigt die neue Vorschau.
 - **Einstellungen:** Mapping, Verbindungstest mit Konfigurationsprüfung, aktive
   Feldkonfiguration (nur lesend).
+
+## Vorschläge übernehmen
+
+Ist `ZEITBUCH_YT_APPROVED_AUTHOR` gesetzt, ist jedes Work Item, dessen Autor
+nicht dieser Login ist, ein **Vorschlag** – egal von welchem Benutzer. Vorschläge
+erscheinen nicht in Zeitzeilen, übertragen-Zustand, Dolibarr-Vorschau und
+Dolibarr-Übertragung. **Übernehmen** setzt den Autor des Work Items in YouTrack
+auf den Ziel-User; der Ersteller (`creator`) bleibt unverändert.
+
+Im Reiter **Prüfen**:
+
+- Zeitraum **Tag / Woche / Monat** mit ‹ und ›, gruppiert nach Tag. Je Work Item
+  Ticket (Link), aufgelöstes Ziel, Arbeitstyp, Dauer, Text und Status
+  (Vorschlag / übernommen). Nicht zuordenbare und nicht abrechenbare Work Items
+  sind gekennzeichnet und lassen sich trotzdem übernehmen.
+- **Dauer** (`h:mm`) und **Text** sind bei Vorschlägen und übernommenen Work
+  Items editierbar. **Speichern** schreibt direkt nach YouTrack, der Autor
+  bleibt; zeitbuch hält keine eigene Kopie.
+- **Übernehmen** je Zeile, **Tag übernehmen** und **Alle Vorschläge im Zeitraum
+  übernehmen**. Ungespeicherte Änderungen einer Zeile gehen beim Übernehmen mit.
+- Unter jedem Tag stehen die gerundeten Zeitzeilen je Ziel, wie sie nach dem
+  Übernehmen aller Vorschläge dieses Tages entstehen.
+
+Vor jedem Schreiben liest zeitbuch das Work Item neu. Hat es sich seit der
+Anzeige in YouTrack geändert (Dauer, Text, Autor, Typ oder Änderungszeitpunkt),
+wird es übersprungen und nichts geschrieben – neu laden und erneut prüfen. Beim
+Übernehmen mehrerer Work Items wird jedes einzeln behandelt; am Ende steht, was
+übernommen, gespeichert, übersprungen oder mit Fehler abgelehnt wurde.
+
+### Inbetriebnahme
+
+Laufen bisher alle Work Items auf dem Assistenz-Benutzer, sind sie nach dem
+Einschalten **alle Vorschläge**. Bereits übertragene Zeilen erscheinen dann als
+geändert bzw. entfallen, und die Dolibarr-Vorschau meldet die schon gebuchten
+Zeiten als verwaiste Buchungen. Deshalb:
+
+1. Token-Rechte erweitern (siehe [Einrichtung in YouTrack](#einrichtung-in-youtrack)),
+   `ZEITBUCH_YT_APPROVED_AUTHOR` setzen, Container neu starten,
+   Verbindungstest ausführen.
+2. **Vor dem nächsten Übertragen nach Dolibarr** den Altbestand übernehmen: in
+   **Prüfen** den Zeitraum **Monat** wählen und Monat für Monat **Alle Vorschläge
+   im Zeitraum übernehmen**, bis die Zahl am Reiter für jeden bereits
+   übertragenen Monat 0 ist.
+3. Danach Übersicht und Dolibarr-Vorschau prüfen: Es dürfen keine geänderten
+   Zeilen und keine verwaisten Buchungen mehr übrig sein, die vom Einschalten
+   kommen. Erst dann wieder übertragen.
+
+Übertragen nach Dolibarr, solange Altbestand als Vorschlag offen ist, ändert
+nichts an den bestehenden Buchungen (zeitbuch löscht nie), zeigt sie aber als
+verwaist an.
 
 ## Regeln in Kürze
 
@@ -252,6 +328,8 @@ Oben den Monat wählen. „Neu laden“ liest YouTrack erneut.
   bebuchbares Ziel, mehrere Abstimmungspositionen und fehlende Ext-Position bei
   gesetztem Ext-Projekt landen unter „Nicht zuordenbar“.
 - Zeilen je **Datum × Ziel**, Dauer = Tagessumme, **aufwärts auf 15 Minuten**.
+- Mit `ZEITBUCH_YT_APPROVED_AUTHOR`: Work Items anderer Autoren sind Vorschläge
+  und zählen erst nach dem Übernehmen.
 - Eine Zeile = eine Dolibarr-Buchung. Fakturierte Buchungen werden nie
   geändert; verwaiste Buchungen erscheinen als Warnung mit Link und werden von
   Hand gelöscht.
@@ -301,7 +379,9 @@ Alle Antworten JSON; Fehler als `{"error": "…"}`. Schreibende Requests nur mit
 |---|---|---|
 | GET | `/healthz` | Healthcheck |
 | GET | `/api/info` | Version, Mock-Modus, Ergebnis der Konfigurationsprüfung |
-| GET | `/api/month?month=JJJJ-MM` | Zeitzeilen, Übersicht, nicht zuordenbar, übertragen-Zustand |
+| GET | `/api/month?month=JJJJ-MM` | Zeitzeilen, Übersicht, nicht zuordenbar, übertragen-Zustand, Zahl offener Vorschläge |
+| GET | `/api/review?period=day\|week\|month&date=JJJJ-MM-TT` | Prüfen: Work Items des Zeitraums mit Ziel und Status, Zeitzeilen je Tag nach Übernahme (404, wenn ausgeschaltet) |
+| POST | `/api/review/save` | `{"items": [{"id", "issue", "shown", "minutes"?, "text"?, "approve"}]}` – Dauer/Text speichern, übernehmen; Ergebnis je Work Item |
 | POST | `/api/transfer` | `{"row": {…}, "done": true\|false}` – Häkchen setzen/entfernen |
 | GET | `/api/dolibarr/preview?month=JJJJ-MM` | Vorschau, schreibt nichts |
 | POST | `/api/dolibarr/apply` | `{"month", "fingerprint"}` – führt die Vorschau aus (409 bei veralteter Vorschau) |

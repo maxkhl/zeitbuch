@@ -8,10 +8,11 @@ from flask import Flask, jsonify, request, send_from_directory
 
 from . import __version__
 from .backends import BackendError, create_dolibarr, create_youtrack
-from .checks import check_youtrack_config
+from .checks import check_approved_author, check_youtrack_config
 from .config import Config
 from .db import Database
 from .month import load_month, month_view, parse_month
+from .review import ReviewError, review_view, save_items
 from .sync import (StalePlan, SyncError, apply_plan, build_plan, check_booking_product,
                    check_booking_user, product_label)
 
@@ -75,6 +76,7 @@ def create_app(cfg=None, youtrack=None, dolibarr=None, startup_check=False):
         if result["youtrack"]["ok"]:
             result["config"] = check_youtrack_config(
                 youtrack, [p["short_name"] for p in mapping], cfg.yt)
+            result["config"] += check_approved_author(youtrack, cfg.yt.approved_author)
         if result["dolibarr"]["ok"]:
             try:
                 login, msg, blocked = check_booking_user(dolibarr, cfg.dolibarr_user_id)
@@ -165,6 +167,7 @@ def create_app(cfg=None, youtrack=None, dolibarr=None, startup_check=False):
         return jsonify({
             "version": __version__,
             "mock": {"youtrack": youtrack.mode == "mock", "dolibarr": dolibarr.mode == "mock"},
+            "review": bool(cfg.yt.approved_author),
             "check": check.get(),
         })
 
@@ -198,9 +201,31 @@ def create_app(cfg=None, youtrack=None, dolibarr=None, startup_check=False):
                          str(row.get("label") or ""), str(row.get("description") or ""))
         return jsonify({"ok": True})
 
+    # ------------------------------------------------------------ Prüfen
+    def review_enabled():
+        if not cfg.yt.approved_author:
+            raise ApiError(404, "Prüfen ist ausgeschaltet (ZEITBUCH_YT_APPROVED_AUTHOR ist leer)")
+
+    @app.get("/api/review")
+    def review():
+        review_enabled()
+        try:
+            return jsonify(review_view(youtrack, db, cfg.yt, request.args.get("period"),
+                                       request.args.get("date")))
+        except ReviewError as e:
+            raise ApiError(400, str(e))
+
+    @app.post("/api/review/save")
+    def review_save():
+        review_enabled()
+        try:
+            return jsonify(save_items(youtrack, cfg.yt, body().get("items")))
+        except ReviewError as e:
+            raise ApiError(400, str(e))
+
     # ------------------------------------------------------------ Dolibarr
     def plan_for(month):
-        result, issues = load_month(youtrack, db, cfg.yt, month)
+        result, issues, _proposals = load_month(youtrack, db, cfg.yt, month)
         return build_plan(month, result, issues, db, dolibarr, cfg.yt, youtrack,
                           cfg.dolibarr_user_id, cfg.dolibarr_product_id)
 
