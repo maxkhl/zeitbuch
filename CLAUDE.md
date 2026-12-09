@@ -43,7 +43,7 @@ UI, Doku und Fehlermeldungen sind auf Deutsch.
   Reine Funktionen, keine I/O. Hier liegt die Fachlogik; Änderungen nur mit Test.
 - `app/month.py` – Monatsauswertung für die UI, übertragen-Zustand.
 - `app/review.py` – Sicht „Prüfen“ und Schreibpfad nach YouTrack (Übernehmen,
-  Dauer/Text ändern).
+  Dauer/Text ändern, Löschen).
 - `app/sync.py` – Dolibarr-Vorschau und -Übertragung (Konzept 7).
 - `app/backends/` – `youtrack.py` und `dolibarr.py` mit je echter und
   Mock-Implementierung. `ZEITBUCH_BACKEND=auto` nimmt je System den Mock, wenn
@@ -52,13 +52,16 @@ UI, Doku und Fehlermeldungen sind auf Deutsch.
 
 ## YouTrack
 
-- **Schreiben nur für „Vorschläge übernehmen“:** ausschließlich Update
-  bestehender Work Items mit den Feldern `author`, `duration` und `text`
-  (`POST /api/issues/{issue}/timeTracking/workItems/{id}`). Verboten: Work Items
-  anlegen oder löschen, Tickets ändern, andere Felder schreiben. Die Backends
-  haben dafür keine Methoden (ein Test prüft das).
-- Direkt vor jedem Update das Work Item neu lesen und mit dem angezeigten Stand
-  vergleichen (inkl. `updated`); abweichend = nichts schreiben. Jedes Work Item
+- **Schreiben nur in „Prüfen“:** Update bestehender Work Items mit den Feldern
+  `author`, `duration` und `text`
+  (`POST /api/issues/{issue}/timeTracking/workItems/{id}`) und Löschen eines
+  einzelnen Work Items nach Sicherheitsabfrage
+  (`DELETE /api/issues/{issue}/timeTracking/workItems/{id}`). Verboten: Work
+  Items anlegen, Tickets ändern, andere Felder schreiben, mehrere Work Items auf
+  einmal löschen. Die Backends haben außer `delete_work_item` keine Methode zum
+  Anlegen oder Löschen (ein Test prüft das). Löschen fasst Dolibarr nicht an.
+- Direkt vor jedem Update und Löschen das Work Item neu lesen und mit dem
+  angezeigten Stand vergleichen (inkl. `updated`); abweichend = nichts schreiben. Jedes Work Item
   einzeln, Ergebnis je Work Item melden. Schreibende Requests folgen keiner
   Umleitung (requests macht aus einem umgeleiteten POST ein GET). Details:
   `docs/api-verifikation.md`.
@@ -104,7 +107,7 @@ UI, Doku und Fehlermeldungen sind auf Deutsch.
 - Der YouTrack-Mock verschiebt die Beispieldaten (September 2026) in den
   angefragten Monat; Tests nutzen `MockYouTrack(shift_month=False)` und `2026-09`.
   Änderungen an Work Items hält der Mock nur im Arbeitsspeicher; `deny_update`
-  simuliert ein fehlendes Recht (403).
+  und `deny_delete` simulieren ein fehlendes Recht (403).
 - Ein neuer Backend-Aufruf gehört in beide Implementierungen und in einen Test
   (echte Implementierung gegen Fake-HTTP, siehe `tests/test_dolibarr.py`).
 

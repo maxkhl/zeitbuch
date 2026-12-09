@@ -816,6 +816,44 @@ async function saveReview(items, approve, question, origin = { kind: "all" }) {
   if (approve) celebrate(shownBefore.total, rv.data && rv.data.totals.revenue, origin, from);
 }
 
+// Ein Work Item in YouTrack löschen (nicht rückgängig zu machen). Dolibarr bleibt unberührt.
+async function deleteReviewItem(i) {
+  const rv = state.review;
+  const text = (i.text || "").trim();
+  const question = `Work Item in YouTrack endgültig löschen?\n\n${i.issue} · ${shortDate(i.date)} · ${i.hm} · `
+    + `${i.author || "?"}${text ? `\n„${text.length > 80 ? `${text.slice(0, 80)}…` : text}“` : ""}`
+    + `${isDirty(i) ? "\n\nNicht gespeicherte Änderungen an dieser Zeile gehen verloren." : ""}`
+    + "\n\nDas lässt sich in YouTrack nicht rückgängig machen.";
+  if (!window.confirm(question)) return;
+  // Die Zeile verschwindet: die nächste Zeile (bzw. der Tag) bleibt an ihrer Stelle im Fenster
+  const row = $(`#tab-review tr[data-item="${CSS.escape(i.id)}"]`);
+  const next = row && (row.nextElementSibling || row.previousElementSibling);
+  const sel = next ? `tr[data-item="${CSS.escape(next.dataset.item)}"]` : `[data-day-head="${CSS.escape(i.date)}"]`;
+  const anchorEl = $(`#tab-review ${sel}`);
+  rv.anchor = anchorEl ? { sel, top: anchorEl.getBoundingClientRect().top } : null;
+  rv.busy = true;
+  rv.pending = { kind: "row-delete", id: i.id };
+  render();
+  let error = "";
+  try {
+    const r = await api("POST", "/api/review/delete", { item: { id: i.id, issue: i.issue, shown: i.shown } });
+    if (r.status === "deleted") delete rv.edits[i.id];
+    else error = `Löschen fehlgeschlagen – ${i.issue} (Work Item ${i.id}): ${r.message}`;
+  } catch (e) {
+    error = `Löschen fehlgeschlagen – ${i.issue} (Work Item ${i.id}): ${e.message}`;
+  }
+  showError(error);
+  state.plan = null;
+  await Promise.all([loadReview(false, !!error), loadMonth({ keepError: !!error })]);
+  rv.busy = false;
+  rv.pending = null;
+  render();
+  restoreAnchor();
+  rv.anchor = null;
+  const focus = next && $(`#tab-review tr[data-item="${CSS.escape(next.dataset.item)}"] [data-delete]`);
+  if (focus) focus.focus({ preventScroll: true });
+}
+
 function proposalsOf(day) {
   return day.items.filter((i) => i.proposal);
 }
@@ -928,6 +966,8 @@ function renderReview(el) {
             running("row-save", i.id) ? "Speichere …" : "Speichern"}</button>
           ${i.proposal ? `<button class="btn small primary" type="button" data-approve="${esc(i.id)}"${busyAttr("row-approve", i.id)} ${off}>${
             running("row-approve", i.id) ? "Übernehme …" : "Übernehmen"}</button>` : ""}
+          <button class="btn small danger" type="button" data-delete="${esc(i.id)}"${busyAttr("row-delete", i.id)} ${off}>${
+            running("row-delete", i.id) ? "Lösche …" : "Löschen"}</button>
         </div></td></tr>`;
     }
     html += `</tbody></table></div>`;
@@ -1485,7 +1525,8 @@ document.addEventListener("click", (ev) => {
   if (t.dataset.period) return setPeriod(t.dataset.period);
   if (t.dataset.reviewShift) return shiftReview(Number(t.dataset.reviewShift));
   if ((t.dataset.save || t.dataset.approve || t.dataset.approveDay || t.dataset.period || t.dataset.reviewShift
-    || t.dataset.action === "approve-all") && state.review.busy) return;
+    || t.dataset.delete || t.dataset.action === "approve-all") && state.review.busy) return;
+  if (t.dataset.delete) { const i = findItem(t.dataset.delete); return i && deleteReviewItem(i); }
   if (t.dataset.save) { const i = findItem(t.dataset.save); return i && saveReview([i], false, null, { kind: "row-save", id: i.id }); }
   if (t.dataset.approve) { const i = findItem(t.dataset.approve); return i && saveReview([i], true, null, { kind: "row-approve", id: i.id }); }
   if (t.dataset.approveDay) return approveDay(t.dataset.approveDay);

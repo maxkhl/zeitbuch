@@ -13,7 +13,7 @@ from .config import Config
 from .db import Database
 from .month import load_month, month_view, parse_month
 from .preview import ISSUE_ID, issue_preview
-from .review import ReviewError, review_view, save_items
+from .review import ReviewError, delete_item, review_view, save_items
 from .sync import (StalePlan, SyncError, apply_plan, build_plan, check_booking_product,
                    check_booking_user, product_label)
 
@@ -242,6 +242,14 @@ def create_app(cfg=None, youtrack=None, dolibarr=None, startup_check=False):
         review_enabled()
         try:
             return jsonify(save_items(youtrack, cfg.yt, body().get("items")))
+        except ReviewError as e:
+            raise ApiError(400, str(e))
+
+    @app.post("/api/review/delete")
+    def review_delete():
+        review_enabled()
+        try:
+            return jsonify(delete_item(youtrack, cfg.yt, body().get("item")))
         except ReviewError as e:
             raise ApiError(400, str(e))
 

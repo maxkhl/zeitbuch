@@ -83,6 +83,14 @@ def forbidden_message(issue, wi_id):
             f"YouTrack prüfen.")
 
 
+def delete_forbidden_message(issue, wi_id):
+    project = issue.split("-")[0]
+    return (f"YouTrack verweigert das Löschen von Work Item {wi_id} an {issue} (HTTP 403): "
+            f"Dem Token-Benutzer fehlt in Projekt {project} das Recht „Delete Not Own Work Item“ "
+            f"(Work Items anderer Autoren) bzw. „Delete Work Item“ (eigene). Rolle des "
+            f"Token-Benutzers in YouTrack prüfen. Das Work Item ist unverändert.")
+
+
 def parse_issue(raw):
     parents = (raw.get("parent") or {}).get("issues") or []
     return Issue(
@@ -345,6 +353,35 @@ class YouTrack(YouTrackBase):
         raise BackendError(msg, status)
 
 
+    def delete_work_item(self, issue, wi_id):
+        """Löscht ein bestehendes Work Item. Nicht rückgängig zu machen."""
+        import requests
+
+        path = self._work_item_path(issue, wi_id)
+        try:
+            # Keiner Umleitung folgen (wie beim Ändern): ein umgeleiteter Request sähe sonst
+            # wie ein Erfolg aus, ohne dass etwas gelöscht wurde.
+            r = self.session.delete(self.url + path, timeout=self.timeout, allow_redirects=False)
+        except requests.RequestException as e:
+            raise BackendError(f"YouTrack nicht erreichbar: {e.__class__.__name__}")
+        status = r.status_code
+        if 200 <= status < 300:
+            return
+        if 300 <= status < 400:
+            msg = (f"YouTrack-Adresse leitet um (HTTP {status}) – Work Item {wi_id} wurde nicht "
+                   f"gelöscht. ZEITBUCH_YOUTRACK_URL muss direkt auf YouTrack zeigen.")
+        elif status == 403:
+            msg = delete_forbidden_message(issue, wi_id)
+        elif status == 404:
+            msg = f"Work Item {wi_id} an {issue} gibt es in YouTrack nicht (mehr)"
+        else:
+            detail = response_detail(r, lambda d: d.get("error_description") or d.get("error"))
+            msg = f"YouTrack-Fehler HTTP {status} beim Löschen von Work Item {wi_id}"
+            msg += f": {detail}" if detail else ""
+        log.warning("%s", msg)
+        raise BackendError(msg, status)
+
+
 class MockYouTrack(YouTrackBase):
     """Liest anonymisierte API-Antworten aus testdata/youtrack/.
 
@@ -363,6 +400,7 @@ class MockYouTrack(YouTrackBase):
         self.raw_projects = load("projects.json")
         self.shift_month = shift_month
         self.deny_update = set()
+        self.deny_delete = set()
         self.link_url = link_url or "https://youtrack.example.org"
 
     def issue_url(self, issue_id):
@@ -419,7 +457,7 @@ class MockYouTrack(YouTrackBase):
         return None
 
     # Schreibzugriff des Mocks: ändert nur den Arbeitsspeicher, nie testdata/.
-    # deny_update: IDs, bei denen ein fehlendes Recht (403) simuliert wird.
+    # deny_update/deny_delete: IDs, bei denen ein fehlendes Recht (403) simuliert wird.
 
     def user(self, login):
         logins = {(r.get("author") or {}).get("login") for r in self.raw_work_items}
@@ -450,3 +488,11 @@ class MockYouTrack(YouTrackBase):
             raw["text"] = text
         raw["updated"] = int(time.time() * 1000)
         return parse_work_item(raw)
+
+    def delete_work_item(self, issue, wi_id):
+        raw = self._raw(issue, wi_id)
+        if raw is None:
+            raise BackendError(f"Work Item {wi_id} an {issue} gibt es in YouTrack nicht (mehr)", 404)
+        if wi_id in self.deny_delete:
+            raise BackendError(delete_forbidden_message(issue, wi_id), 403)
+        self.raw_work_items.remove(raw)

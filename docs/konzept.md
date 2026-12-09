@@ -239,7 +239,7 @@ Dolibarr-Projekt (Auftraggeber)            ← Mapping in der App
 
 | System | Zugriff | Zweck |
 |---|---|---|
-| YouTrack REST-API | Permanent Token eines eigenen Benutzers. Leserechte; für Vorschläge (5.6) zusätzlich „Update Work Item“ und „Update Not Own Work Item“ | Work Items je Zeitraum lesen (`/api/workItems` mit Datumsfilter – verifiziert), Tickets inkl. Parent-Kette, Type und Custom Fields, Projektfelder und Arbeitstypen für die Konfigurationsprüfung (8.1). Schreiben **nur** beim Prüfen: author, Dauer und Text bestehender Work Items ändern (verifiziert). Nie Work Items anlegen oder löschen, nie Tickets ändern. |
+| YouTrack REST-API | Permanent Token eines eigenen Benutzers. Leserechte; für Vorschläge (5.6) zusätzlich „Update Work Item“ und „Update Not Own Work Item“, zum Löschen „Delete Work Item“ und „Delete Not Own Work Item“ | Work Items je Zeitraum lesen (`/api/workItems` mit Datumsfilter – verifiziert), Tickets inkl. Parent-Kette, Type und Custom Fields, Projektfelder und Arbeitstypen für die Konfigurationsprüfung (8.1). Schreiben **nur** beim Prüfen: author, Dauer und Text bestehender Work Items ändern (verifiziert) und einzelne Work Items nach Sicherheitsabfrage löschen. Nie Work Items anlegen, nie Tickets ändern. |
 | Dolibarr REST-API | API-Key eines eigenen Benutzers, Rechte auf Projekte/Aufgaben/Zeiten, zusätzlich „Benutzer lesen“ und „Produkte lesen“ für die Prüfung von `ZEITBUCH_DOLIBARR_USER_ID` und `ZEITBUCH_DOLIBARR_PRODUCT_ID` | Aufgaben anlegen/umbenennen, Zeitbuchungen anlegen/ändern/lesen |
 | Externe Systeme | keiner | – |
 
@@ -306,7 +306,7 @@ UI, Doku und Fehlermeldungen auf Deutsch. Schreibzugriff auf YouTrack nur für �
 | Übergang | Fließend, kein Stichtag. Ab sofort Zeiten in YouTrack statt direkt in Dolibarr erfassen. Bisherige Aufgaben und Zeiten in Dolibarr bleiben unangetastet; die App legt ihre Struktur daneben an. **Nichts wird gelöscht.** Hinweis: Dieselbe Zeit nicht zusätzlich von Hand in Dolibarr buchen – die App sieht manuelle Einträge nicht. |
 | Erfassung per Assistent | Ein Assistent legt Work Items aus Stichpunkten unter einem eigenen YouTrack-Benutzer an – **außerhalb von zeitbuch** direkt in YouTrack. Mit Ziel-User sind sie Vorschläge (5.6), die in zeitbuch geprüft und übernommen werden; ohne werden sie wie alle anderen behandelt. |
 | Umsatzanzeige | Nur Anzeige (5.7): Monatssicht mit Betrag je Abrechnungsprojekt und Gesamtsumme, „Prüfen“ je Tag und Zeitraum, jeweils mit offenem Betrag. Immer sichtbar. Nicht: Gültig-ab/Historie, Sätze je Ticket oder Position, andere Währungen, Umsatzsteuer, Übertragung nach Dolibarr. |
-| Schreibzugriff YouTrack | Nur für Vorschläge: Update bestehender Work Items mit den Feldern author, duration und text. Nicht: Work Items anlegen oder löschen, Tickets ändern, Work Item umhängen, Arbeitstyp oder Datum ändern, Übernahme zurücknehmen. |
+| Schreibzugriff YouTrack | Nur beim Prüfen: Update bestehender Work Items mit den Feldern author, duration und text; Löschen eines einzelnen Work Items (Vorschlag oder übernommen) nach Sicherheitsabfrage, Dolibarr bleibt dabei unberührt. Nicht: Work Items anlegen, Tickets ändern, Work Item umhängen, Arbeitstyp oder Datum ändern, Übernahme zurücknehmen. |
 | Feldkonfiguration | Env-Variablen mit Defaults und Konfigurationsprüfung (8.1). |
 | Abrechenbarkeit | Work-Item-Attribut Abrechenbar (ja/nein), kein eigener Arbeitstyp. Leer = abrechenbar. |
 | Rundung | Immer aufwärts auf 15 Minuten je Tag und Ziel. |

@@ -268,3 +268,82 @@ def test_verbindungstest_prueft_ziel_user(tmp_path, youtrack, dolibarr):
     assert any("ZEITBUCH_YT_APPROVED_AUTHOR" in m for m in config)
     client = make_client(tmp_path, youtrack, dolibarr)
     assert client.post("/api/check", json={}).get_json()["config"] == []
+
+
+# ------------------------------------------------------------ Löschen
+
+def delete(client, it):
+    r = client.post("/api/review/delete", json={"item": {"id": it["id"], "issue": it["issue"],
+                                                         "shown": it["shown"]}})
+    assert r.status_code == 200, r.get_json()
+    return r.get_json()
+
+
+def with_rate(client):
+    r = client.post("/api/settings/rate", json={"short_name": "CON", "hourly_rate": "90"})
+    assert r.status_code == 200
+    return client
+
+
+def test_loeschen_vorschlag_und_uebernommenen(rclient, youtrack):
+    data = view(rclient)
+    for wi_id in ("141-17", "141-18"):  # Vorschlag und übernommener Satz
+        res = delete(rclient, item(data, wi_id))
+        assert (res["id"], res["status"]) == (wi_id, "deleted")
+        assert youtrack.work_item("CON-11", wi_id) is None
+    ids = {i["id"] for d in view(rclient)["days"] for i in d["items"]}
+    assert not ids & {"141-17", "141-18"}
+
+
+def test_nach_loeschen_stimmen_summen_rundung_und_umsatz(tmp_path, dolibarr):
+    """Nach dem Löschen sieht alles so aus, als hätte es das Work Item nie gegeben."""
+    from app.backends.youtrack import MockYouTrack
+
+    yt_a, yt_b = MockYouTrack(shift_month=False), MockYouTrack(shift_month=False)
+    a = with_rate(make_client(tmp_path / "a", yt_a, dolibarr))
+    b = with_rate(make_client(tmp_path / "b", yt_b, dolibarr))
+    # ein übernommener, abrechenbarer Satz in der Woche
+    victim = next(i for d in view(a)["days"] for i in d["items"]
+                  if not i["proposal"] and i["status"] == "assigned")
+    before = month(a)["totals"]["revenue"]["cents"]
+    assert delete(a, victim)["status"] == "deleted"
+    yt_b.raw_work_items.remove(raw(yt_b, victim["id"]))
+    assert view(a) == view(b)
+    assert month(a) == month(b)
+    assert month(a)["totals"]["revenue"]["cents"] < before
+
+
+def test_loeschen_veralteter_stand_loescht_nichts(rclient, youtrack):
+    p = item(view(rclient), "141-17")
+    youtrack.update_work_item("CON-11", "141-17", minutes=60)
+    res = delete(rclient, p)
+    assert res["status"] == "skipped"
+    assert "inzwischen in YouTrack geändert (Dauer, Änderungszeitpunkt) – nichts gelöscht" in res["message"]
+    assert youtrack.work_item("CON-11", "141-17") is not None
+
+
+def test_loeschen_schon_weg(rclient, youtrack):
+    p = item(view(rclient), "141-17")
+    youtrack.raw_work_items.remove(raw(youtrack, "141-17"))
+    res = delete(rclient, p)
+    assert res["status"] == "skipped" and "nicht mehr" in res["message"]
+
+
+def test_loeschen_ohne_recht_bleibt_stehen(rclient, youtrack):
+    data = view(rclient)
+    youtrack.deny_delete.add("141-17")
+    res = delete(rclient, item(data, "141-17"))
+    assert res["status"] == "error"
+    assert "HTTP 403" in res["message"] and "Delete Not Own Work Item" in res["message"]
+    assert youtrack.work_item("CON-11", "141-17") is not None
+    assert view(rclient) == data
+
+
+def test_loeschen_ungueltig_und_aus(rclient, tmp_path, youtrack, dolibarr):
+    assert rclient.post("/api/review/delete", json={"item": "x"}).status_code == 400
+    assert rclient.post("/api/review/delete", json={"item": {"id": "141-17", "issue": "CON-11"}}).status_code == 400
+    assert rclient.post("/api/review/delete", data="x").status_code == 415
+    off = make_client(tmp_path / "aus", youtrack, dolibarr, approved="")
+    p = {"id": "141-17", "issue": "CON-11", "shown": {}}
+    assert off.post("/api/review/delete", json={"item": p}).status_code in (400, 404)
+    assert youtrack.work_item("CON-11", "141-17") is not None

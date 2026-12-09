@@ -79,6 +79,20 @@ Folgen für die Umsetzung:
    Konfigurationsprüfung meldet einen Fehler, wenn YouTrack den Login anders
    schreibt.
 
+## YouTrack: Work Item löschen
+
+`DELETE /api/issues/{issue}/timeTracking/workItems/{id}` – **noch nicht an einer
+echten Instanz geprüft.** Umgesetzt wie das Ändern: vorher neu lesen und mit dem
+angezeigten Stand vergleichen, keiner Umleitung folgen (3xx = Fehler, nichts
+gelöscht), 403 mit den nötigen Rechten melden („Delete Work Item“, „Delete Not
+Own Work Item“), danach erneut lesen und melden, falls das Work Item noch da
+ist. Beim Prüfen festhalten: Statuscode und Body bei Erfolg, 403-Body ohne Recht.
+
+```bash
+curl -i -X DELETE -H "Authorization: Bearer $TOKEN" \
+  "$YT/api/issues/<ISSUE>/timeTracking/workItems/<ID>"
+```
+
 ## Dolibarr 23.0.2: Aufgaben
 
 - **Anlegen:** `POST /api/index.php/tasks` mit Pflichtfeldern `ref`, `label`,

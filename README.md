@@ -184,11 +184,12 @@ Projekteinstellungen (Felder, Arbeitstypen) der eingerichteten Projekte.
 
 Für **Prüfen** (`ZEITBUCH_YT_APPROVED_AUTHOR` gesetzt) braucht er in jedem
 eingerichteten Projekt zusätzlich **„Update Work Item“** und **„Update Not Own
-Work Item“**. Der Token gehört einem eigenen Benutzer; für ihn ist jedes Work
-Item fremd. Fehlt ein Recht, antwortet YouTrack nur mit `HTTP 403 Forbidden`;
-zeitbuch meldet dann je Work Item, welche Rechte nötig sind. Rechte zum Anlegen
-oder Löschen von Work Items oder zum Ändern von Tickets braucht zeitbuch nicht –
-nicht vergeben.
+Work Item“**, für den Knopf **Löschen** außerdem **„Delete Work Item“** und
+**„Delete Not Own Work Item“**. Der Token gehört einem eigenen Benutzer; für ihn
+ist jedes Work Item fremd. Fehlt ein Recht, antwortet YouTrack nur mit
+`HTTP 403 Forbidden`; zeitbuch meldet dann je Work Item, welche Rechte nötig
+sind. Rechte zum Anlegen von Work Items oder zum Ändern von Tickets braucht
+zeitbuch nicht – nicht vergeben.
 
 `ZEITBUCH_YOUTRACK_URL` muss direkt auf YouTrack zeigen, ohne Umleitung (z. B.
 `http` → `https` oder eine Forward-Auth-Anmeldung im Proxy). Schreibende
@@ -329,6 +330,12 @@ Im Reiter **Prüfen**:
   bleibt; zeitbuch hält keine eigene Kopie.
 - **Übernehmen** je Zeile, **Tag übernehmen** und **Alle Vorschläge im Zeitraum
   übernehmen**. Ungespeicherte Änderungen einer Zeile gehen beim Übernehmen mit.
+- **Löschen** je Zeile (Vorschlag oder übernommen) löscht das Work Item nach
+  einer Sicherheitsabfrage in YouTrack – nicht rückgängig zu machen. Lehnt
+  YouTrack ab (z. B. 403), bleibt es stehen und die Meldung nennt den Grund.
+  Dolibarr wird dabei nicht angefasst: Beim nächsten Übertragen zeigt die
+  Vorschau eine gekürzte Buchung als „ändern“; fällt eine Zeitzeile ganz weg,
+  erscheint ihre Buchung als verwaist und ist in Dolibarr von Hand zu löschen.
 - Unter jedem Tag stehen die gerundeten Zeitzeilen je Ziel, wie sie nach dem
   Übernehmen aller Vorschläge dieses Tages entstehen.
 

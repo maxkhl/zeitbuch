@@ -1,14 +1,14 @@
-"""Prüfen: Vorschläge durchgehen, Dauer und Text korrigieren, übernehmen.
+"""Prüfen: Vorschläge durchgehen, Dauer und Text korrigieren, übernehmen, löschen.
 
 Vorschlag = Work Item, dessen author nicht ZEITBUCH_YT_APPROVED_AUTHOR ist.
 Übernehmen = author auf den Ziel-User setzen. Geschrieben wird direkt nach YouTrack,
-eine lokale Kopie der Werte gibt es nicht.
+eine lokale Kopie der Werte gibt es nicht; nach dem Löschen bleibt also nichts stehen.
 
 Grundsätze für das Schreiben:
-- Nur author, Dauer und Text bestehender Work Items. Nie anlegen, nie löschen,
-  nie Tickets ändern.
-- Direkt vor jedem Update das Work Item neu lesen. Weicht es vom angezeigten Stand
-  ab, wird nichts geschrieben.
+- Nur author, Dauer und Text bestehender Work Items ändern oder ein einzelnes Work
+  Item löschen (nach Sicherheitsabfrage in der UI). Nie anlegen, nie Tickets ändern.
+- Direkt vor jedem Update und jedem Löschen das Work Item neu lesen. Weicht es vom
+  angezeigten Stand ab, wird nichts geschrieben.
 - Jedes Work Item einzeln; am Ende steht je Work Item, was passiert ist.
 """
 
@@ -244,3 +244,34 @@ def save_items(youtrack, yt, raw_items):
     counts = {s: sum(1 for r in results if r["status"] == s)
               for s in ("approved", "saved", "skipped", "error")}
     return {"results": results, "counts": counts}
+
+
+def delete_item(youtrack, yt, raw):
+    """Löscht ein Work Item in YouTrack, wenn es noch dem angezeigten Stand entspricht.
+
+    Dolibarr bleibt unberührt: Die Vorschau zeigt beim nächsten Übertragen die gekürzte
+    Zeile bzw. eine verwaiste Buchung.
+    """
+    if not yt.approved_author:
+        raise ReviewError("Prüfen ist ausgeschaltet (ZEITBUCH_YT_APPROVED_AUTHOR ist leer)")
+    e = _entry(raw)
+    result = {"id": e["id"], "issue": e["issue"]}
+    with _write_lock:
+        try:
+            current = youtrack.work_item(e["issue"], e["id"])
+            if current is None:
+                return {**result, "status": "skipped",
+                        "message": "gibt es in YouTrack nicht mehr – neu laden"}
+            diff = stale_fields(e["shown"], current)
+            if diff:
+                return {**result, "status": "skipped",
+                        "message": f"inzwischen in YouTrack geändert ({', '.join(diff)}) – nichts "
+                                   f"gelöscht, neu laden"}
+            youtrack.delete_work_item(e["issue"], e["id"])
+            if youtrack.work_item(e["issue"], e["id"]) is not None:
+                return {**result, "status": "error",
+                        "message": "YouTrack meldet Erfolg, das Work Item ist aber noch da – "
+                                   "in YouTrack prüfen"}
+        except BackendError as err:
+            return {**result, "status": "error", "message": str(err)}
+    return {**result, "status": "deleted", "message": "gelöscht"}

@@ -127,11 +127,13 @@ class FakeResponse:
 
 
 class FakeSession:
-    def __init__(self, handler, post_handler=None):
+    def __init__(self, handler, post_handler=None, delete_handler=None):
         self.handler = handler
         self.post_handler = post_handler
+        self.delete_handler = delete_handler
         self.calls = []
         self.posts = []
+        self.deletes = []
         self.headers = {}
 
     def get(self, url, params=None, timeout=None):
@@ -143,10 +145,14 @@ class FakeSession:
                            "allow_redirects": allow_redirects})
         return self.post_handler(url, json)
 
+    def delete(self, url, timeout=None, allow_redirects=True):
+        self.deletes.append({"url": url, "allow_redirects": allow_redirects})
+        return self.delete_handler(url)
 
-def make_real(handler, post_handler=None):
+
+def make_real(handler, post_handler=None, delete_handler=None):
     yt = YouTrack("https://yt.example", "geheim")
-    yt.session = FakeSession(handler, post_handler)
+    yt.session = FakeSession(handler, post_handler, delete_handler)
     return yt
 
 
@@ -294,10 +300,51 @@ def test_real_benutzer_pruefen():
     assert yt.session.calls[-1][0].endswith("/api/users/a%2Fb")
 
 
-def test_youtrack_backends_legen_nichts_an_und_loeschen_nichts():
+def test_youtrack_backends_legen_nichts_an_und_loeschen_nur_work_items():
     for cls in (YouTrack, MockYouTrack):
         names = [n for n in dir(cls) if not n.startswith("__")]
-        assert not [n for n in names if any(w in n.lower() for w in ("delete", "remove", "create", "add"))]
+        found = [n for n in names if any(w in n.lower() for w in ("delete", "remove", "create", "add"))]
+        assert found == ["delete_work_item"]
+
+
+def test_real_loeschen_pfad_und_keine_umleitung():
+    yt = make_real(None, None, lambda url: FakeResponse(200, None, ""))
+    assert yt.delete_work_item("CON-10", "9-1") is None
+    d = yt.session.deletes[0]
+    assert d["url"] == "https://yt.example/api/issues/CON-10/timeTracking/workItems/9-1"
+    assert d["allow_redirects"] is False
+
+
+def test_real_loeschen_ohne_recht_nennt_recht():
+    yt = make_real(None, None, lambda url: FakeResponse(
+        403, {"error": "Forbidden", "error_description": "HTTP 403 Forbidden"}))
+    with pytest.raises(BackendError, match="Delete Not Own Work Item") as e:
+        yt.delete_work_item("CON-10", "9-1")
+    assert e.value.status == 403
+    assert "Projekt CON" in str(e.value) and "unverändert" in str(e.value)
+
+
+@pytest.mark.parametrize("status,body,msg", [
+    (302, "<html>302 Found</html>", "leitet um.*nicht gelöscht"),
+    (404, {"error": "Not Found"}, "gibt es in YouTrack nicht"),
+    (500, {"error_description": "kaputt"}, "HTTP 500 beim Löschen.*kaputt"),
+])
+def test_real_loeschen_fehler(status, body, msg):
+    yt = make_real(None, None, lambda url: FakeResponse(
+        status, body if isinstance(body, dict) else None, body if isinstance(body, str) else ""))
+    with pytest.raises(BackendError, match=msg):
+        yt.delete_work_item("CON-10", "9-1")
+
+
+def test_mock_loeschen(mock):
+    mock.deny_delete.add("141-18")
+    with pytest.raises(BackendError, match="Delete Not Own Work Item"):
+        mock.delete_work_item("CON-11", "141-18")
+    assert mock.work_item("CON-11", "141-18") is not None
+    mock.delete_work_item("CON-11", "141-17")
+    assert mock.work_item("CON-11", "141-17") is None
+    with pytest.raises(BackendError, match="nicht"):
+        mock.delete_work_item("CON-11", "141-17")
 
 
 def test_mock_aendern(mock):
