@@ -1175,9 +1175,10 @@ function celebrate(before, after, origin, from) {
   if (!at) return;
   const count = Math.min(15, Math.max(1, Math.ceil((after.cents - before.cents) / 2500)));
   flyBills(at.x, at.y, count);
+  flyAmount(at.x, at.y, after.cents - before.cents);
 }
 
-function flyBills(x, y, count) {
+function moneyLayer() {
   let layer = $("#money-layer");
   if (!layer) {
     layer = document.createElement("div");
@@ -1185,6 +1186,32 @@ function flyBills(x, y, count) {
     layer.setAttribute("aria-hidden", "true");
     document.body.append(layer);
   }
+  return layer;
+}
+
+// Der eingenommene Betrag steigt mit auf, langsamer als die Scheine, damit er lesbar bleibt
+function flyAmount(x, y, cents) {
+  const label = document.createElement("span");
+  label.className = "money-gain";
+  label.textContent = `+ ${fmtEur(cents)}`;
+  moneyLayer().append(label);
+  // Ganz im Fenster halten (die Buttons der Zeilen stehen am rechten Rand)
+  const half = label.getBoundingClientRect().width / 2 + 8;
+  const room = document.documentElement.clientWidth;
+  label.style.left = `${Math.min(Math.max(x, half), room - half)}px`;
+  label.style.top = `${y}px`;
+  const anim = label.animate([
+    { transform: "translate(-50%, -50%) scale(.8)", opacity: 0, easing: "ease-out" },
+    { transform: "translate(-50%, calc(-50% - 30px)) scale(1)", opacity: 1, offset: 0.12 },
+    { transform: "translate(-50%, calc(-50% - 100px)) scale(1)", opacity: 1, offset: 0.65, easing: "ease-in" },
+    { transform: "translate(-50%, calc(-50% - 150px)) scale(1)", opacity: 0 },
+  ], { duration: 2600, fill: "backwards" }); // ca. 1,4 s voll lesbar, dann langsam weg
+  anim.onfinish = () => label.remove();
+  anim.oncancel = () => label.remove();
+}
+
+function flyBills(x, y, count) {
+  const layer = moneyLayer();
   for (let i = 0; i < count; i++) {
     const bill = document.createElement("span");
     bill.className = "bill";

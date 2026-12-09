@@ -362,3 +362,8 @@ input.rate { width: 7em; text-align: right; }
   .ext-table th, .ext-table td { padding: 6px 5px; }
   .ext-table td.ext-date { white-space: normal; }
 }
+.money-gain {
+  position: absolute; opacity: 0; white-space: nowrap;
+  color: var(--ok); font: 700 24px/1 system-ui, sans-serif; font-variant-numeric: tabular-nums;
+  text-shadow: 0 0 3px var(--surface), 0 0 6px var(--surface), 0 1px 2px var(--surface);
+}

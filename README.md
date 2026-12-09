@@ -257,8 +257,9 @@ Oben den Monat wählen. „Neu laden“ liest YouTrack erneut.
   angezeigten Zeitraum; ändert Übernehmen oder Speichern einen Betrag, zählt er
   sichtbar vom alten zum neuen Wert (bei „Bewegung reduzieren“ im System ohne
   Animation). Steigt der Umsatz durch Übernehmen, fliegen vom Button
-  Geldscheine auf (einer je angefangene 25 €, höchstens 15; nicht bei
-  „Bewegung reduzieren“) und es klingelt einmal, im Browser erzeugt, ohne
+  Geldscheine auf (einer je angefangene 25 €, höchstens 15), dazu steigt
+  langsamer der eingenommene Betrag in Grün auf (beides nicht bei
+  „Bewegung reduzieren“), und es klingelt einmal, im Browser erzeugt, ohne
   Tondatei. Der Schalter „Ton“ wird im Browser gespeichert.
 - **Externe Systeme:** Zeitzeilen mit Copy-Button je Feld, ohne seitliches
   Scrollen: vorn das Häkchen „übertragen“, dann Datum, Dauer als `1:45` und
